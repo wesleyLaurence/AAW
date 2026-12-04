@@ -1963,6 +1963,14 @@ impl<'a> Edit<'a> {
         f
     }
 
+    /// The color the group with ID `id` is drawn in: its own, or the
+    /// default by its place among the groups.
+    fn group_shown_color(&self, id: &str) -> Option<String> {
+        let groups = self.root.get("groups").map(Node::items).unwrap_or(&[]);
+        let i = groups.iter().position(|g| g.node.field("id") == Some(id))?;
+        Some(groups[i].node.field("color").unwrap_or(aaw_model::default_group_color(i)).to_string())
+    }
+
     fn sender(&self, id: &str) -> Result<Loc> {
         self.track(id).or_else(|e| self.at(&format!("groups.{id}")).map_err(|_| e))
     }
@@ -2187,6 +2195,13 @@ impl<'a> Edit<'a> {
                 let mut f = Fields::new();
                 f.insert("id".into(), Json::String(id.clone()));
                 f.extend(self.group_by_id(fields));
+                // A track made in a group takes the group's color as its
+                // own, the one the group is drawn in, unless it is given one.
+                if key == "tracks" && !f.contains_key("color") {
+                    if let Some(color) = f.get("group").and_then(Json::as_str).and_then(|g| self.group_shown_color(g)) {
+                        f.insert("color".into(), Json::String(color));
+                    }
+                }
                 // A track is a MIDI track unless `type: audio` asks for an
                 // audio track, which the song writes with no type.
                 let node = match key {

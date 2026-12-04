@@ -1,6 +1,8 @@
 # A group's color for its tracks — proposed November 26, 2026
 
-Status: proposed, Next items 2 and 3 of the backlog (D206).
+Status: the first part, a new track in a group taking its color, implemented
+December 4, 2026 (#221); Apply Group Color to Tracks proposed, Next item 1
+of the backlog (D206).
 
 ## What
 
@@ -37,6 +39,28 @@ grid.
 - **The item is disabled** on a group with no tracks under it.
 - **The agent:** `daw track add --group G` without `--color` takes the
   group's; `daw group color-tracks SONG G` is the menu item, one batch.
+
+## A new track in a group, as built
+
+The host's `track.add` does it: with a `group`, by its ID or name, and no
+`color`, it writes the color the group is drawn in, its own or
+`default_group_color` by its place, into the new track's fields before the
+track is made, so the track and its color are one step. The app's Add Track
+and Add MIDI Track with a grouped row selected (`Edit::TrackAdd` with a
+group), `daw track add --group` and a batch's `track.add` all pass through it.
+A `color` given wins; a track added outside a group still takes none, and
+takes one by its place as before. `daw describe project` says so under
+colors.
+
+## Decisions
+
+- **In the host's `track.add`, not in the app's edit.** One place covers the
+  app, the command line and a batch the agent sends, and the color is in the
+  same undo step as the track. Writing it in the FFI's `Edit::TrackAdd` and
+  again in the CLI was rejected as two homes for one rule.
+- **Only when made.** Moving a track into a group, by `track.move` or a drag,
+  keeps its color: the note asked for a track created in a group, and a
+  track brought in already has a color the person sees.
 
 ## Done when
 

@@ -97,7 +97,7 @@ Proposed, in the order of Next in the backlog:
 |---|---|
 | [the equalizer's output gain](features/eq-output.md) | Built |
 | [effects dragged onto a track and along a chain](features/effect-drags.md) | Built |
-| [a group's color for its tracks](features/group-colors.md) | Next 1–2; proposed |
+| [a group's color for its tracks](features/group-colors.md) | A new track in a group takes its color, implemented December 4, 2026; Apply Group Color to Tracks Next 1, proposed |
 | [selected rows' height dragged together](features/selected-rows-height.md) | Next 3; proposed |
 | [tempo changes and warp markers](features/tempo-and-warp.md) | Its first three items and the tempo in the app built; the rest Next 4–6 |
 | [folders as a tree in the browser](features/browser-folders.md) | Built |

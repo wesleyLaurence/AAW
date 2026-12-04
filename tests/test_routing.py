@@ -496,3 +496,14 @@ def test_a_group_is_made_and_described_from_the_command_line(mix, tmp_path):
     assert fields["groups[].solo"] == "true|false, default false"
     assert "drum bus" in daw("describe", "project")["semantics"]["groups"]
     assert "soloed group" in daw("describe", "effects")["semantics"]["groups"]
+
+
+def test_a_track_added_in_a_group_from_the_command_line_takes_its_color(mix):
+    path, _ = mix
+    daw("group", "add", path, "drums", "--tracks", "snare,kick")
+    daw("set", path, "groups.drums.color", "white")
+    daw("track", "add", path, "clap", "--group", "drums", "--index", "1")
+    daw("track", "add", path, "hat", "--group", "drums", "--index", "1", "--color", "red")
+    tracks = {t["id"]: t for t in load(path)["tracks"]}
+    assert (tracks["clap"]["color"], tracks["clap"]["group"]) == ("white", "drums")
+    assert tracks["hat"]["color"] == "red"

@@ -571,7 +571,8 @@ enum AudioDeviceCmd {
 #[derive(Subcommand)]
 enum TrackCmd {
     /// Add a track: a MIDI track, or with --type audio an audio track;
-    /// --index places it.
+    /// --index places it. With --group it takes the group's color unless
+    /// --color is given.
     #[command(after_help = track_help())]
     Add {
         project: Song,

@@ -3134,6 +3134,10 @@ fn groups_are_rows_over_their_tracks() {
     let u = update(&seen);
     assert_eq!(ids(&u.arrangement), ["drums", "track-1", "perc"]);
     assert_eq!(u.arrangement.groups[0].tracks.len(), 3);
+    // It takes the color the group is drawn in as its own.
+    let shown = u.arrangement.groups[0].shown_color.clone();
+    assert_eq!(u.arrangement.tracks[1].color.as_deref(), Some(shown.as_str()));
+    assert_ne!(u.arrangement.tracks[0].shown_color, shown, "the tracks before it keep theirs");
     // Dropped below the group on the master, then back between its tracks:
     // the row and its group change in one edit, with nothing refused.
     song.edit(Edit::Place { row: Row::Track { key: added }, index: 2, group: None }, None).unwrap();
