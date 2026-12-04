@@ -139,7 +139,7 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(several.first { $0.action == .join }?.enabled, true)
         XCTAssertEqual(ContextMenu.clip(editor: "Audio Clip", canSplit: false, canJoin: false).first?.title, "Edit Audio Clip")
         XCTAssertEqual(items.first { $0.action == .loop }?.key, "l")
-        XCTAssertEqual(items.first { $0.action == .loop }?.command, false)
+        XCTAssertEqual(items.first { $0.action == .loop }?.command, true)
     }
 
     func testAClipsMenuDeactivatesOrActivatesWithZero() {

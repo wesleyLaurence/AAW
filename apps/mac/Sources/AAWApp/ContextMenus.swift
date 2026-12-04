@@ -228,7 +228,7 @@ public enum ContextMenu {
             Item(title: "\(activates ? "Activate" : "Deactivate") \(many ? "Clips" : "Clip")", action: .activate,
                  key: "0", command: false),
             .separator,
-            Item(title: "Loop Selection", action: .loop, key: "l", command: false),
+            Item(title: "Loop Selection", action: .loop, key: "l"),
             .separator,
         ]
         if let colors {

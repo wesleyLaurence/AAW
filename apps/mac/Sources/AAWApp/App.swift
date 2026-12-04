@@ -998,7 +998,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Play or Stop", #selector(SongWindowController.togglePlay(_:)), " ", []),
             item("Return to Start Position", #selector(SongWindowController.returnToStart(_:)), "\r", []),
             item("Go to Beginning", #selector(SongWindowController.goToBeginning(_:)), String(UnicodeScalar(UInt16(NSHomeFunctionKey))!), []),
-            item("Loop", #selector(SongWindowController.toggleLoop(_:)), "l", []),
+            // Ableton's ⌘L; L alone is taken by the window's keys.
+            item("Loop", #selector(SongWindowController.toggleLoop(_:)), "l"),
             .separator(),
             item("Record", #selector(SongWindowController.toggleRecord(_:)), "r", []),
             countInHolder,
@@ -1083,12 +1084,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 /// A project's window. Menu commands reach it through the responder chain.
 /// A song's window. While the typing keyboard is on, its note keys are
 /// taken here, before the menus' key equivalents and the views' keys see
-/// them, and let go as they are lifted, which only the window sees.
+/// them, and let go as they are lifted, which only the window sees. The
+/// window's own keys, L for the loop beside the menu's ⌘L, are taken here
+/// too, as a menu's key equivalent would be.
 final class SongWindow: NSWindow {
     var typing: ((NSEvent) -> Bool)?
+    var keys: ((NSEvent) -> Bool)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if typing?(event) == true { return true }
+        if typing?(event) == true || keys?(event) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
 
@@ -1128,6 +1132,7 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         super.init(window: window)
         window.delegate = self
         window.typing = { [weak self] event in self?.typingKey(event) ?? false }
+        window.keys = { [weak self] event in self?.windowKey(event) ?? false }
         model.onClosed = { [weak self] in self?.close() }
         followTitle()
     }
@@ -1145,6 +1150,16 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             return model.typingKeyDown(code: event.keyCode, characters: characters, isRepeat: event.isARepeat)
         }
         return model.typingKeyUp(code: event.keyCode, characters: characters)
+    }
+
+    /// L alone, which loops wherever the keys are, as ⌘L does, unless a
+    /// text being typed has them. True when the key was taken.
+    func windowKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, !(window?.firstResponder is NSText) else { return false }
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+        guard event.charactersIgnoringModifiers == "l" else { return false }
+        model.toggleLoop()
+        return true
     }
 
     @available(*, unavailable)
@@ -1450,8 +1465,8 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         let typing = window?.firstResponder is NSText
         switch item.action {
         case #selector(toggleLoop(_:)):
+            // With ⌘, a name being typed keeps its letters.
             item.state = model.transport.loopRegion == nil ? .off : .on
-            return !typing
         case #selector(toggleTypingKeyboard(_:)): item.state = model.typingKeyboard ? .on : .off
         case #selector(toggleActivity(_:)): item.state = model.showsActivity ? .on : .off
         case #selector(toggleAutomation(_:)):

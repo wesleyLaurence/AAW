@@ -33,7 +33,7 @@ question of [editing a range of bars](bar-ranges.md) and revises D80 (D204).
     position moves to its end, so the next paste follows it.
   - **⌘D** copies the beats to right after themselves, over what is there,
     and moves the selection onto the copy, so ⌘D again goes on.
-- **L and Export.** L loops the selected beats, and File › Export Audio…
+- **⌘L and Export.** ⌘L, or L, loops the selected beats, and File › Export Audio…
   starts with them as its range.
 
 At the end of a drag the start position is the selection's start, and the

@@ -34,7 +34,7 @@ the take itself: the notes sound as they are played.
   once, and disarming the last one turns it off again unless it was turned on
   by hand. While it is on the note keys are the keyboard's and nothing else
   sees them: L, M and A play notes rather than toggling the loop, dropping a
-  marker or showing automation, and the piano roll's and the pattern
+  marker or showing automation (⌘L still loops), and the piano roll's and the pattern
   editor's letter keys are taken too. Space, Return, Home, R, Escape, Delete,
   the arrows and every key with ⌘, ⌃ or ⌥ are as they were. A text being
   typed, a name or the agent panel's message, has the keys while it has the
