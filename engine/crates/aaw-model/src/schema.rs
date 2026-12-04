@@ -229,6 +229,14 @@ pub const COLORS: &[(&str, u32)] = &[
 /// in the song: the first track the first, and on round.
 pub const DEFAULT_COLORS: &[&str] = &["coral", "amber", "lime", "teal", "blue", "violet", "orchid", "rose", "olive", "cyan"];
 
+/// The color a group without one of its own takes at `i` among the groups:
+/// one of DEFAULT_COLORS counted from the last, so that the first group and
+/// the first track differ.
+pub fn default_group_color(i: usize) -> &'static str {
+    let n = DEFAULT_COLORS.len();
+    DEFAULT_COLORS[n - 1 - i % n]
+}
+
 /// The color of a track, a group, a return or a clip: one of COLORS by name.
 fn opt_color(ctx: &mut Ctx, x: &Value) -> Option<Option<String>> {
     v::optional(ctx, x, |c, x| {
@@ -4410,12 +4418,10 @@ impl Project {
         self.tracks.get(i).and_then(|t| t.color.as_deref()).unwrap_or(DEFAULT_COLORS[i % DEFAULT_COLORS.len()])
     }
 
-    /// The color the group at `i` is drawn in: its own, or one of
-    /// DEFAULT_COLORS by its place among the groups, counted from the last,
-    /// so that the first group and the first track differ.
+    /// The color the group at `i` is drawn in: its own, or
+    /// `default_group_color(i)`.
     pub fn group_color(&self, i: usize) -> &str {
-        let n = DEFAULT_COLORS.len();
-        self.groups.get(i).and_then(|g| g.color.as_deref()).unwrap_or(DEFAULT_COLORS[n - 1 - i % n])
+        self.groups.get(i).and_then(|g| g.color.as_deref()).unwrap_or(default_group_color(i))
     }
 
     /// The track that `r` names, by its ID or by its exact name.

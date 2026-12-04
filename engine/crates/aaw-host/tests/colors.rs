@@ -76,3 +76,32 @@ fn groups_returns_and_audio_clips_take_colors() {
     let text = s.inspect().to_string();
     assert!(text.contains("\"color\":\"sky\"") && text.contains("\"color\":\"slate\""), "{text}");
 }
+
+#[test]
+fn a_track_made_in_a_group_takes_the_groups_color() {
+    let (_dir, mut s) = open();
+    edit(&mut s, json!({"op": "group.add", "id": "band", "tracks": ["drums"]})).unwrap();
+    edit(&mut s, json!({"op": "group.add", "id": "keys", "tracks": ["bass"]})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "groups.band.color", "value": "blue"})).unwrap();
+
+    // Its own color, written as the track's, by the group's ID or name.
+    edit(&mut s, json!({"op": "set", "path": "groups.band.name", "value": "Band"})).unwrap();
+    edit(&mut s, json!({"op": "track.add", "id": "perc", "index": 1, "group": "Band"})).unwrap();
+    assert_eq!(get(&s, "tracks.perc.color"), json!("blue"));
+    assert_eq!(s.project().track("perc").unwrap().group.as_deref(), Some("band"));
+
+    // A group with none gives the one it is drawn in, by its place.
+    edit(&mut s, json!({"op": "track.add", "id": "pad", "type": "audio", "group": "keys"})).unwrap();
+    assert_eq!(get(&s, "tracks.pad.color"), json!(s.project().group_color(1)));
+    assert_eq!(get(&s, "tracks.pad.color"), json!(aaw_model::default_group_color(1)));
+
+    // Written, not followed: the group's color changed later leaves it.
+    edit(&mut s, json!({"op": "set", "path": "groups.band.color", "value": "white"})).unwrap();
+    assert_eq!(get(&s, "tracks.perc.color"), json!("blue"));
+
+    // A color given wins, and a track outside a group takes none.
+    edit(&mut s, json!({"op": "track.add", "id": "lead", "index": 0, "group": "band", "color": "red"})).unwrap();
+    assert_eq!(get(&s, "tracks.lead.color"), json!("red"));
+    edit(&mut s, json!({"op": "track.add", "id": "fx"})).unwrap();
+    assert!(get(&s, "tracks.fx").get("color").is_none());
+}

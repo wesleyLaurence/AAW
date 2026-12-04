@@ -402,7 +402,9 @@ through the FFI's `palette()`. Without one, a clip takes its track's, a track
 or a group one of `DEFAULT_COLORS` by its place among the tracks or the
 groups (`Project::track_color`, `group_color`), and a return has none; the
 views give both the own color and the one drawn. `clip.color` sets a clip's,
-and a row's is set by path. See [colors.md](features/colors.md).
+and a row's is set by path. A `track.add` with a `group` and no `color` writes
+the color the group is drawn in into the new track. See
+[colors.md](features/colors.md) and [group-colors.md](features/group-colors.md).
 
 Group: `id` (unique across tracks, groups and returns), `gain_db`, `pan`, `mute`,
 `solo`, `effects`, `sends` and `automation`, as a track has them, and an optional

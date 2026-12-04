@@ -81,7 +81,9 @@ from the last, so that the first group and the first track differ.
   the same for the agent; moving a track that has no color of its own
   changes its color, as the place changes. Giving every new track a color
   when it is made, as Ableton does, was rejected for now: it would write a
-  field into every track the agent adds.
+  field into every track the agent adds. A track made in a group is the
+  exception: it takes the group's color as its own
+  ([group colors](group-colors.md)).
 - **Groups count from the other end of the defaults,** so the first group,
   which sits over the first track, is not the same color.
 - **A return without a color has none.** It had no color bar before; a
