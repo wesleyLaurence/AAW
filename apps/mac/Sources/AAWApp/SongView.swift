@@ -345,7 +345,7 @@ struct TransportBar: View {
                     .frame(width: 18, height: 18)
                     .foregroundStyle(model.transport.loopRegion == nil ? Color.secondary : Color.yellow)
             }
-            .help("Loop (L). Drag in the top strip of the ruler to set the loop.")
+            .help("Loop (⌘L or L). Drag in the top strip of the ruler to set the loop.")
 
             Button {
                 model.toggleMetronome()
