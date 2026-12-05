@@ -1729,7 +1729,9 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
             if case .bus = id { none = "No Color" }
             let colors = ContextMenu.colors(palette: Self.palette, chosen: model.menuRows(id).map(model.ownColor(of:)),
                                             none: none) { ContextMenu.RowAction.color($0) }
-            let items = ContextMenu.row(kind: row.kind, muted: row.mute, soloed: row.solo, automationShown: model.showsAutomation, grouped: row.depth > 0, inputs: inputs, frozen: frozen, groups: groups, colors: colors)
+            var hasTracks = true
+            if case .group(let key) = id { hasTracks = !model.tracks(under: key).isEmpty }
+            let items = ContextMenu.row(kind: row.kind, muted: row.mute, soloed: row.solo, automationShown: model.showsAutomation, grouped: row.depth > 0, inputs: inputs, frozen: frozen, groups: groups, colors: colors, hasTracks: hasTracks)
             return menu(of: items, #selector(rowMenuAction(_:))) { RowChoice(row: id, action: $0) }
         }
         guard let hit = clip(at: p) else { return nil }
@@ -1835,6 +1837,8 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         case .freeze:
             if case .track(let key) = id { model.toggleFreeze(track: key) }
         case .color(let color): model.setColor(rows: model.menuRows(id), clips: [], color)
+        case .colorTracks:
+            if case .group(let key) = id { model.edit(.groupColorTracks(group: key)) }
         case .addTrack: model.addTrack()
         case .addMIDITrack: model.addTrack(midi: true)
         case .addReturn: model.addReturn()

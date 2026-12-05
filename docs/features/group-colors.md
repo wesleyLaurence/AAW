@@ -1,8 +1,7 @@
-# A group's color for its tracks — proposed November 26, 2026
+# A group's color for its tracks — implemented December 4, 2026
 
-Status: the first part, a new track in a group taking its color, implemented
-December 4, 2026 (#221); Apply Group Color to Tracks proposed, Next item 1
-of the backlog (D206).
+Proposed November 26, 2026 from the person's notes (D206). A new track in a
+group taking its color was built in #221, Apply Group Color to Tracks after it.
 
 ## What
 
@@ -40,7 +39,9 @@ grid.
 - **The agent:** `daw track add --group G` without `--color` takes the
   group's; `daw group color-tracks SONG G` is the menu item, one batch.
 
-## A new track in a group, as built
+## As built
+
+### A new track in a group
 
 The host's `track.add` does it: with a `group`, by its ID or name, and no
 `color`, it writes the color the group is drawn in, its own or
@@ -52,12 +53,29 @@ A `color` given wins; a track added outside a group still takes none, and
 takes one by its place as before. `daw describe project` says so under
 colors.
 
+### Apply Group Color to Tracks
+
+The host's `group.color-tracks` with a `group`, by its ID or name, writes the
+color the group is drawn in into every track under it, its own and those of
+the groups within it, as one edit and one undo step, labeled "Color the
+tracks of G blue". The groups within keep their colors. A group with no
+tracks under it is refused. In the app it is the item after Color ▸ in a
+group's header menu, dimmed while no track is under the group, and sends
+`Edit::GroupColorTracks`; `daw group color-tracks SONG G` sends the same op.
+
 ## Decisions
 
 - **In the host's `track.add`, not in the app's edit.** One place covers the
   app, the command line and a batch the agent sends, and the color is in the
   same undo step as the track. Writing it in the FFI's `Edit::TrackAdd` and
   again in the CLI was rejected as two homes for one rule.
+- **One host op for the menu item and the command,** as for a new track:
+  the app and the agent get the same tracks and the same color, read from
+  the song at the moment of the edit. The app sending the existing
+  `Edit::Color` over the tracks it lists was rejected, because the command
+  line would then need a second list of the same tracks.
+- **After Color ▸, on a group only.** It is about color, so it sits with
+  Color; it acts on the group clicked, not on every selected row.
 - **Only when made.** Moving a track into a group, by `track.move` or a drag,
   keeps its color: the note asked for a track created in a group, and a
   track brought in already has a color the person sees.

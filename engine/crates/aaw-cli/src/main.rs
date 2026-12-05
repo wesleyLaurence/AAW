@@ -667,6 +667,9 @@ enum GroupCmd {
         #[arg(long)]
         no_group: bool,
     },
+    /// Color every track under a group, in the groups within it too, with
+    /// the group's color, its own or the one it is drawn in, as one step.
+    ColorTracks { project: Song, group: String },
 }
 
 /// Audio clips: parts of a sample file on a track, addressed by reference: @N
@@ -2555,6 +2558,7 @@ fn run(cli: &Cli) -> Result<Json> {
                     parent: if *no_group { Some(None) } else { parent.clone().map(Some) },
                 },
             ),
+            GroupCmd::ColorTracks { project, group } => edit(project, C::GroupColorTracks { group: group.clone() }),
         },
         Top::Audio(a) => match a {
             AudioCmd::Add { project, track, sample, f } => {
