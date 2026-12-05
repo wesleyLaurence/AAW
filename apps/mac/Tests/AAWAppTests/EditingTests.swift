@@ -189,6 +189,63 @@ final class EditingTests: XCTestCase {
         XCTAssertEqual(RowHeights(project: scratch).heights, [:])
     }
 
+    /// A drag on the edge of one of the rows selected with Shift sets them
+    /// all and leaves the rest; on a row not selected it sets that row, and
+    /// a selected row in a folded group keeps its height.
+    @MainActor
+    func testADragOnASelectedRowsEdgeSetsEverySelectedRow() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aaw selected rows \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let song = folder.appendingPathComponent("song.yaml")
+        try """
+        session: {length_beats: 16, tempo: 120}
+        tracks:
+        - id: kick
+        - id: snare
+        - id: hats
+        - id: bass
+          group: low
+        groups:
+        - id: low
+        returns:
+        - id: verb
+
+        """.write(to: song, atomically: true, encoding: .utf8)
+        let model = try SongModel(url: song)
+        defer {
+            model.close()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let a = model.arrangement
+        let kick = RowID.track(a.tracks[0].key), snare = RowID.track(a.tracks[1].key)
+        let hats = RowID.track(a.tracks[2].key), bass = RowID.track(a.tracks[3].key)
+        let low = RowID.group(a.groups[0].key), verb = RowID.bus(a.returns[0].key)
+
+        model.select(row: kick)
+        model.toggleSelection(row: snare)
+        model.toggleSelection(row: low)
+        let rows = model.resizedRows(from: snare, every: false)
+        XCTAssertEqual(Set(rows), [kick, snare, low])
+        model.setRowHeight(120, of: rows, keep: true)
+        for row in [kick, snare, low] { XCTAssertEqual(model.rowHeight(of: row), 120) }
+        for row in [hats, bass, verb] { XCTAssertNil(model.rowHeight(of: row), "a row not selected keeps its height") }
+        let kept = RowHeights(project: folder)
+        XCTAssertEqual(kept.heights, ["tracks.kick": 120, "tracks.snare": 120, "groups.low": 120])
+
+        // A row not selected is dragged alone, and Option sets every row but the master.
+        XCTAssertEqual(model.resizedRows(from: hats, every: false), [hats])
+        XCTAssertEqual(Set(model.resizedRows(from: hats, every: true)), [kick, snare, hats, bass, low, verb])
+
+        // With the group folded, the bass selected under it is not shown and keeps its height.
+        model.toggleSelection(row: bass)
+        XCTAssertEqual(Set(model.resizedRows(from: kick, every: false) { $0 != bass }), [kick, snare, low])
+        XCTAssertEqual(Set(model.resizedRows(from: kick, every: false)), [kick, snare, low, bass])
+
+        // A double-click on a selected row's edge puts them all back.
+        model.setRowHeight(nil, of: model.resizedRows(from: kick, every: false), keep: true)
+        XCTAssertEqual(RowHeights(project: folder).heights, [:])
+    }
+
     func testLanesFoldOutUnderARowWithTheirMarks() {
         // Two sends, then three lanes and the strip that adds one.
         let track = HeaderLayout(kind: .track, top: 100, sends: 2, folds: true, lanes: 3)
