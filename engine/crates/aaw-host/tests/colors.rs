@@ -105,3 +105,39 @@ fn a_track_made_in_a_group_takes_the_groups_color() {
     edit(&mut s, json!({"op": "track.add", "id": "fx"})).unwrap();
     assert!(get(&s, "tracks.fx").get("color").is_none());
 }
+
+#[test]
+fn a_groups_color_is_applied_to_every_track_under_it() {
+    let (_dir, mut s) = open();
+    edit(&mut s, json!({"op": "track.add", "id": "perc"})).unwrap();
+    edit(&mut s, json!({"op": "group.add", "id": "kit", "tracks": ["drums", "perc"]})).unwrap();
+    edit(&mut s, json!({"op": "group.add", "id": "band", "tracks": ["bass"], "groups": ["kit"]})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "tracks.drums.color", "value": "red"})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "groups.kit.color", "value": "white"})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "groups.band.color", "value": "blue"})).unwrap();
+
+    // Every track under it, in the group within it too, in one step; the
+    // group within keeps its own color.
+    let r = edit(&mut s, json!({"op": "group.color-tracks", "group": "band"})).unwrap();
+    assert_eq!(r["label"], json!("Color the tracks of band blue"));
+    for t in ["drums", "perc", "bass"] {
+        assert_eq!(get(&s, &format!("tracks.{t}.color")), json!("blue"), "{t}");
+    }
+    assert_eq!(get(&s, "groups.kit.color"), json!("white"));
+    s.undo(aaw_host::command::Origin::User, false).unwrap();
+    assert_eq!(get(&s, "tracks.drums.color"), json!("red"));
+    assert!(get(&s, "tracks.perc").get("color").is_none());
+    assert!(get(&s, "tracks.bass").get("color").is_none());
+
+    // A group without its own gives the one it is drawn in, by its name too.
+    edit(&mut s, json!({"op": "remove", "path": "groups.band.color"})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "groups.band.name", "value": "Band"})).unwrap();
+    edit(&mut s, json!({"op": "group.color-tracks", "group": "Band"})).unwrap();
+    let i = s.project().groups.iter().position(|g| g.id == "band").unwrap();
+    assert_eq!(get(&s, "tracks.bass.color"), json!(s.project().group_color(i)));
+
+    // A group with no tracks under it has nothing to color.
+    edit(&mut s, json!({"op": "group.add", "id": "empty"})).unwrap();
+    let e = edit(&mut s, json!({"op": "group.color-tracks", "group": "empty"})).unwrap_err();
+    assert!(e.contains("no tracks"), "{e}");
+}

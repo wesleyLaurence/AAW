@@ -3138,6 +3138,13 @@ fn groups_are_rows_over_their_tracks() {
     let shown = u.arrangement.groups[0].shown_color.clone();
     assert_eq!(u.arrangement.tracks[1].color.as_deref(), Some(shown.as_str()));
     assert_ne!(u.arrangement.tracks[0].shown_color, shown, "the tracks before it keep theirs");
+    // Apply Group Color to Tracks: every track under it, as one step.
+    song.edit(Edit::GroupColorTracks { group: group.key }, None).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, format!("Color the tracks of kit {shown}"));
+    assert!(u.arrangement.tracks.iter().all(|t| t.color.as_deref() == Some(shown.as_str())));
+    song.undo().unwrap();
+    assert_ne!(update(&seen).arrangement.tracks[0].shown_color, shown);
     // Dropped below the group on the master, then back between its tracks:
     // the row and its group change in one edit, with nothing refused.
     song.edit(Edit::Place { row: Row::Track { key: added }, index: 2, group: None }, None).unwrap();

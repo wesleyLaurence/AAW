@@ -78,16 +78,18 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(grouped.first { $0.action == .leaveGroup }?.title, "Remove from Group")
         let group = ContextMenu.row(kind: .group, muted: false, soloed: true, automationShown: false)
         XCTAssertEqual(actions(group), [
-            .rename, nil, .mute, .solo, .automation, nil, .addTrack, .addMIDITrack, nil, .ungroup, nil, .delete,
+            .rename, nil, .mute, .solo, .automation, nil, .addTrack, .addMIDITrack, nil, .ungroup, nil, .colorTracks, .delete,
         ])
         XCTAssertEqual(titles(group), [
-            "Rename", "Mute", "Unsolo", "Show Automation", "Add Track", "Add MIDI Track", "Ungroup", "Delete",
+            "Rename", "Mute", "Unsolo", "Show Automation", "Add Track", "Add MIDI Track", "Ungroup",
+            "Apply Group Color to Tracks", "Delete",
         ])
         XCTAssertEqual(group.first { $0.action == .ungroup }?.key, "G")
         // A group in a group also leaves it.
         let nested = ContextMenu.row(kind: .group, muted: false, soloed: false, automationShown: false, grouped: true)
         XCTAssertEqual(actions(nested), [
-            .rename, nil, .mute, .solo, .automation, nil, .addTrack, .addMIDITrack, nil, .leaveGroup, .ungroup, nil, .delete,
+            .rename, nil, .mute, .solo, .automation, nil, .addTrack, .addMIDITrack, nil, .leaveGroup, .ungroup, nil, .colorTracks,
+            .delete,
         ])
         XCTAssertEqual(nested.first { $0.action == .leaveGroup }?.title, "Remove from Group")
     }
@@ -108,7 +110,8 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertEqual(track.first { $0.title == "Move to Group" }?.children, groups)
         let group = ContextMenu.row(kind: .group, muted: false, soloed: false, automationShown: false, groups: groups)
         XCTAssertEqual(titles(group), [
-            "Rename", "Mute", "Solo", "Show Automation", "Add Track", "Add MIDI Track", "Move to Group", "Ungroup", "Delete",
+            "Rename", "Mute", "Solo", "Show Automation", "Add Track", "Add MIDI Track", "Move to Group", "Ungroup",
+            "Apply Group Color to Tracks", "Delete",
         ])
     }
 
@@ -170,6 +173,14 @@ final class ContextMenuTests: XCTestCase {
         let row = ContextMenu.row(kind: .track, muted: false, soloed: false, automationShown: false, colors: colors)
         XCTAssertEqual(Array(actions(row).suffix(3)), [nil, .color(nil), .delete])
         XCTAssertEqual(row.first { $0.title == "Color" }?.children, colors)
+        // A group's tracks take its color from the item after Color, while
+        // it has any.
+        let group = ContextMenu.row(kind: .group, muted: false, soloed: false, automationShown: false, colors: colors)
+        XCTAssertEqual(Array(actions(group).suffix(4)), [nil, .color(nil), .colorTracks, .delete])
+        XCTAssertEqual(group.first { $0.action == .colorTracks }?.enabled, true)
+        let empty = ContextMenu.row(kind: .group, muted: false, soloed: false, automationShown: false, colors: colors, hasTracks: false)
+        XCTAssertEqual(empty.first { $0.action == .colorTracks }?.enabled, false)
+        XCTAssertFalse(row.contains { $0.action == .colorTracks })
         let master = ContextMenu.row(kind: .master, muted: false, soloed: false, automationShown: false, colors: colors)
         XCTAssertFalse(master.contains { $0.title == "Color" })
         let clip = ContextMenu.clip(editor: "Notes", canSplit: false, canJoin: false, colors: none)

@@ -1,6 +1,6 @@
 # Selected rows' height dragged together — proposed November 26, 2026
 
-Status: proposed, Next item 4 of the backlog (D206).
+Status: proposed, Next item 1 of the backlog (D206).
 
 ## What
 
