@@ -98,6 +98,63 @@ def clip_region(track, index, clips, project, root: Path):
     )
 
 
+STEP_JOIN_MS = 5.0
+
+
+def _warp(clip) -> list[tuple[Fraction, float]]:
+    """A warped clip's markers as (beat, seconds), or none."""
+    return [(Fraction(str(m["beat"])), float(m["seconds"])) for m in clip.get("warp") or []]
+
+
+def warp_seconds(markers, beat: Fraction) -> float:
+    """The second of the file a warped clip plays on its `beat`: between two
+    markers at their speed, before the first and after the last at the
+    nearest pair's."""
+    i = next((i for i in range(len(markers) - 1) if beat < markers[i + 1][0]), len(markers) - 2)
+    (b0, s0), (b1, s1) = markers[i], markers[i + 1]
+    return s0 + float((beat - b0) / (b1 - b0)) * (s1 - s0)
+
+
+def warp_beat(markers, seconds: float) -> float:
+    """The beat of a warped clip that a second of its file plays on."""
+    i = next((i for i in range(len(markers) - 1) if seconds < markers[i + 1][1]), len(markers) - 2)
+    (b0, s0), (b1, s1) = markers[i], markers[i + 1]
+    return float(b0) + (seconds - s0) / (s1 - s0) * float(b1 - b0)
+
+
+def warp_parts(clip) -> list[dict]:
+    """A warped clip as the engine plays it: a part a stretch between its
+    markers, each with the source_bpm it plays at, crossing over in a few
+    milliseconds before each marker that changes its speed."""
+    markers = _warp(clip)
+    if not markers:
+        return [clip]
+    until = None if clip["source_end_seconds"] is None else warp_beat(markers, clip["source_end_seconds"])
+    per = [(markers[i + 1][1] - markers[i][1]) / float(markers[i + 1][0] - markers[i][0]) for i in range(len(markers) - 1)]
+    first = next((i for i in range(len(markers) - 1) if 0 < markers[i + 1][0]), len(markers) - 2)
+    stretches = [(Fraction(0), warp_seconds(markers, Fraction(0)), per[first])]
+    for i in range(1, len(markers) - 1):
+        b, sec = markers[i]
+        if b > 0 and (until is None or float(b) < until):
+            stretches.append((b, sec, per[i]))
+    at = Fraction(str(clip["at"]))
+    out = []
+    for k, (b, sec, per_beat) in enumerate(stretches):
+        first_, last = k == 0, k + 1 == len(stretches)
+        out.append({
+            **clip,
+            "at": clip["at"] if first_ else str(at + b),
+            "source_start_seconds": clip["source_start_seconds"] if first_ else sec,
+            "source_end_seconds": clip["source_end_seconds"] if last else stretches[k + 1][1],
+            "source_bpm": 60 / per_beat,
+            "lead_ms": clip["lead_ms"] if first_ else STEP_JOIN_MS,
+            "fade_in_ms": clip["fade_in_ms"] if first_ else STEP_JOIN_MS,
+            "fade_out_ms": clip["fade_out_ms"] if last else STEP_JOIN_MS,
+            "warp": None,
+        })
+    return out
+
+
 def repetitions(clip, tempo_map: TempoMap) -> list[dict]:
     """An audio clip as the engine plays it: itself, or a looped clip as its
     repetitions, each a copy from the clip's start to the loop's end a loop
@@ -110,8 +167,23 @@ def repetitions(clip, tempo_map: TempoMap) -> list[dict]:
     every, length = Fraction(str(clip["loop_beats"])), Fraction(str(clip["length_beats"]))
     into = Fraction(str(clip.get("loop_offset_beats") or 0))
     start, out, at = Fraction(str(clip["at"])), [], Fraction(0)
+    markers = _warp(clip)
     while at < length:
         beats = min(every - into, length - at)
+        if markers:
+            # A warped loop repeats its warped content.
+            end = warp_seconds(markers, into + beats)
+            if clip["source_end_seconds"] is not None:
+                end = min(end, clip["source_end_seconds"])
+            out.append({
+                **clip, "at": str(start + at), "source_start_seconds": warp_seconds(markers, into), "source_end_seconds": end,
+                "lead_ms": clip["lead_ms"] if into == 0 else 0.0,
+                "loop_beats": None, "loop_offset_beats": None, "length_beats": None,
+                "warp": [{"beat": str(b - into), "seconds": sec} for b, sec in markers],
+            })
+            at += every - into
+            into = Fraction(0)
+            continue
         here = float(start + at)
         per_beat = 60 / (clip["source_bpm"] or tempo_map.tempo_at(here)) * repitch(clip)
         source_start = clip["source_start_seconds"] + float(into) * per_beat
@@ -131,7 +203,6 @@ def repetitions(clip, tempo_map: TempoMap) -> list[dict]:
     return out
 
 
-STEP_JOIN_MS = 5.0
 
 
 def parts(clip, tempo_map: TempoMap, file_seconds: float) -> list[dict]:
@@ -213,7 +284,8 @@ def regions(project, root: Path):
             for clip in track.get("audio", [])
             if clip.get("active", True)
             for r in repetitions(clip, tempo_map)
-            for p in parts(r, tempo_map, _file_seconds(project, root, r))
+            for w in warp_parts(r)
+            for p in parts(w, tempo_map, _file_seconds(project, root, w))
         ]
         clips = [clip_region(track["id"], i, audio, project, root) for i in range(len(audio))]
         if clips:

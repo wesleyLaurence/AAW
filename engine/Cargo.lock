@@ -12,6 +12,7 @@ dependencies = [
  "assert_no_alloc",
  "clap",
  "ctrlc",
+ "num-rational",
  "rpassword",
  "serde_json",
 ]

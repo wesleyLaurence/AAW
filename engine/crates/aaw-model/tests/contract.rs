@@ -19,7 +19,7 @@ tracks:
   - id: t
     input: {}
     frozen: {path: frozen/t.wav}
-    audio: [{sample: s}]
+    audio: [{sample: s, warp: [{beat: 0, seconds: 0}, {beat: 4, seconds: 2}]}]
     effects:
       - {type: filter, mode: lowpass, cutoff_hz: 1000}
       - {type: eq, bands: [{shape: bell, freq_hz: 1000}]}
@@ -227,10 +227,10 @@ impl Walk {
             if required.contains(&name.as_str()) && tag != Some(name.as_str()) {
                 assert!(self.refused(&path, &loc, None), "{} is required", loc.join("."));
             }
-            // SONG gives only required fields, collections and models that
-            // may be null, so every other default here was filled in.
+            // SONG gives only required fields, collections and models or
+            // lists of them that may be null, so every other default here was filled in.
             if let Some(default) = prop.get("default") {
-                let given = optional_model(prop).is_some() && !at(&self.song, &path).is_none();
+                let given = (optional_model(prop).is_some() || optional_list(prop).is_some()) && !at(&self.song, &path).is_none();
                 if !given {
                     assert!(same(at(&self.song, &path), default), "{} defaults to {default}", loc.join("."));
                     self.defaults += 1;
@@ -249,6 +249,12 @@ impl Walk {
         if let Some(branch) = optional_model(prop) {
             if !at(&self.song, path).is_none() {
                 self.model(branch, path, loc, None);
+            }
+            return;
+        }
+        if let Some(branch) = optional_list(prop) {
+            if !at(&self.song, path).is_none() {
+                self.inside(branch, path, loc);
             }
             return;
         }
@@ -295,6 +301,13 @@ impl Walk {
             }
         }
     }
+}
+
+/// The list a field holds when it holds a list of models or null.
+fn optional_list(prop: &'static Json) -> Option<&'static Json> {
+    let options = prop.get("anyOf")?.as_array()?;
+    let list = options.iter().find(|o| o.get("items").and_then(|i| i.get("$ref")).is_some())?;
+    options.iter().any(|o| o["type"] == "null").then_some(list)
 }
 
 /// The model a field holds when it holds a model or null.

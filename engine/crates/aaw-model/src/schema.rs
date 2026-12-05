@@ -3,6 +3,7 @@
 //! form without defaults.
 
 use crate::beat::{beat as exact_beat, Beat};
+pub use crate::warp::WarpMarker;
 use crate::rules;
 use crate::validate::{self as v, Bounds, Ctx, Fields, Loc};
 use crate::value::{Dict, Key, Value};
@@ -560,13 +561,17 @@ pub struct AudioClip {
     pub active: bool,
     /// The clip's own color, one of COLORS; None takes its track's.
     pub color: Option<String>,
+    /// Seconds of the file pinned to beats of the clip, counted from its
+    /// start: the clip stretched between them. Its `source_start_seconds` is
+    /// the second they give beat 0, kept so here.
+    pub warp: Option<Vec<WarpMarker>>,
 }
 
 impl AudioClip {
     const FIELDS: &'static [&'static str] = &[
         "sample", "at", "source_start_seconds", "source_end_seconds", "lead_ms", "gain_db", "fade_in_ms",
         "fade_out_ms", "fade_curve", "source_bpm", "stretch", "transpose", "loop_beats", "loop_offset_beats",
-        "length_beats", "active", "color",
+        "length_beats", "active", "color", "warp",
     ];
 
     fn validate(ctx: &mut Ctx, x: &Value) -> Option<AudioClip> {
@@ -607,11 +612,13 @@ impl AudioClip {
         let length_beats = f.opt(ctx, "length_beats", None, |c, x| v::optional(c, x, beat_field));
         let active = f.opt(ctx, "active", true, v::boolean);
         let color = f.opt(ctx, "color", None, opt_color);
+        let warp = f.opt(ctx, "warp", None, |c, x| v::optional(c, x, |c, x| v::list(c, x, 0, None, warp_marker)));
+        let start_given = f.raw("source_start_seconds").is_some();
         f.finish(ctx);
         if ctx.count() > before {
             return None;
         }
-        let clip = AudioClip {
+        let mut clip = AudioClip {
             sample: sample?,
             at: at?,
             source_start_seconds: source_start_seconds?,
@@ -629,7 +636,43 @@ impl AudioClip {
             length_beats: length_beats?,
             active: active?,
             color: color?,
+            warp: warp?,
         };
+        if let Some(markers) = &clip.warp {
+            let warp = match crate::warp::Warp::of(markers) {
+                Ok(w) => w,
+                Err(why) => {
+                    ctx.value_error(why);
+                    return None;
+                }
+            };
+            if clip.source_bpm.is_some() {
+                ctx.value_error("A warped clip takes its speed from its markers: source_bpm must be null with warp");
+                return None;
+            }
+            if clip.transpose != 0.0 && !clip.stretch.keeps_pitch() {
+                ctx.value_error(
+                    "A warped clip's beats are pinned by its markers, so a repitched transpose cannot make it shorter: give it stretch preserve_pitch to transpose it",
+                );
+                return None;
+            }
+            let start = warp.seconds_at(&BigRational::zero());
+            if start < -1e-9 {
+                ctx.value_error(format!(
+                    "The warp markers put the clip's start, beat 0, at {} s, before its file's start",
+                    crate::pyfmt::float_repr(start)
+                ));
+                return None;
+            }
+            if start_given && (clip.source_start_seconds - start).abs() > 0.001 {
+                ctx.value_error(format!(
+                    "source_start_seconds of a warped clip is the second its markers give beat 0, {}; move its start with daw audio trim",
+                    crate::pyfmt::float_repr(start)
+                ));
+                return None;
+            }
+            clip.source_start_seconds = start.max(0.0);
+        }
         if clip.source_end_seconds.is_some_and(|end| end <= clip.source_start_seconds) {
             ctx.value_error("source_end_seconds must exceed source_start_seconds");
             return None;
@@ -682,8 +725,49 @@ impl AudioClip {
     /// `tempo`: a clip with a tempo of its own follows the song's, so a beat
     /// of the song is a beat of its file; a transpose by repitching plays the
     /// file as many times faster as its pitch goes up.
+    /// A warped clip's is its markers' where it starts.
     pub fn seconds_per_beat(&self, tempo: f64) -> f64 {
+        if let Some(w) = self.warp_map() {
+            return w.seconds_per_beat(&BigRational::zero());
+        }
         60.0 / self.source_bpm.unwrap_or(tempo) * self.repitch()
+    }
+
+    /// The clip's warp markers as numbers, when it has them.
+    pub fn warp_map(&self) -> Option<crate::warp::Warp> {
+        self.warp.as_ref().and_then(|m| crate::warp::Warp::of(m).ok())
+    }
+
+    /// A warped clip as the engine plays it: a part a stretch between its
+    /// markers, each a clip with the `source_bpm` that stretch plays at, so
+    /// that it follows the song's tempo as any clip with one does. A part
+    /// after the first starts `join_ms` before its beat and fades in over
+    /// it, and the one before fades out over the same, so the two cross
+    /// over before the marker. An unwarped clip is itself.
+    pub fn warp_parts(&self, join_ms: f64) -> Vec<AudioClip> {
+        let Some(warp) = self.warp_map() else { return vec![self.clone()] };
+        let until = self.source_end_seconds.map(|end| warp.beat_at(end)).and_then(BigRational::from_float);
+        let stretches = warp.stretches(until.as_ref());
+        let at = self.at_exact();
+        let n = stretches.len();
+        stretches
+            .iter()
+            .enumerate()
+            .map(|(k, (beat, seconds, per_beat))| {
+                let (first, last) = (k == 0, k + 1 == n);
+                AudioClip {
+                    at: if first { self.at.clone() } else { Beat::from_exact(&(&at + beat)) },
+                    source_start_seconds: if first { self.source_start_seconds } else { *seconds },
+                    source_end_seconds: if last { self.source_end_seconds } else { Some(stretches[k + 1].1) },
+                    source_bpm: Some(60.0 / per_beat),
+                    lead_ms: if first { self.lead_ms } else { join_ms },
+                    fade_in_ms: if first { self.fade_in_ms } else { join_ms },
+                    fade_out_ms: if last { self.fade_out_ms } else { join_ms },
+                    warp: None,
+                    ..self.clone()
+                }
+            })
+            .collect()
     }
 
     /// How many times as fast as written its transpose plays the file: one
@@ -715,8 +799,28 @@ impl AudioClip {
         let mut out = Vec::new();
         let mut into = self.offset_exact();
         let mut from = BigRational::zero();
+        let warp = self.warp_map();
         while from < length {
             let beats = (&every - &into).min(&length - &from);
+            if let Some(w) = &warp {
+                // A warped loop repeats its warped content: each repetition
+                // the clip from `into` on, its markers as many beats earlier.
+                let end = w.seconds_at(&(&into + &beats));
+                out.push(AudioClip {
+                    at: Beat::from_exact(&(&start + &from)),
+                    source_start_seconds: w.seconds_at(&into),
+                    source_end_seconds: Some(self.source_end_seconds.map_or(end, |own| own.min(end))),
+                    lead_ms: if into.is_zero() { self.lead_ms } else { 0.0 },
+                    loop_beats: None,
+                    loop_offset_beats: None,
+                    length_beats: None,
+                    warp: Some(w.shifted(&into).markers()),
+                    ..self.clone()
+                });
+                from += &every - &into;
+                into = BigRational::zero();
+                continue;
+            }
             let here = (&start + &from).to_f64().unwrap_or(0.0);
             let per_beat = self.seconds_per_beat(map.tempo_at(here));
             let source_start = self.source_start_seconds + into.to_f64().unwrap_or(0.0) * per_beat;
@@ -759,8 +863,38 @@ impl AudioClip {
         o.opt("length_beats", self.length_beats.as_ref().map(Beat::to_value));
         o.bool("active", self.active, true);
         o.opt("color", self.color.as_ref().map(|c| Value::str(c)));
+        o.opt(
+            "warp",
+            self.warp.as_ref().map(|m| {
+                Value::List(
+                    m.iter()
+                        .map(|w| {
+                            let mut o = Out::new(saved);
+                            o.req("beat", w.beat.to_value());
+                            o.req("seconds", Value::Float(w.seconds));
+                            o.done()
+                        })
+                        .collect(),
+                )
+            }),
+        );
         o.done()
     }
+}
+
+/// A warp marker: `{beat, seconds}`, the beat of the clip, which may be
+/// before its start, and the second of its file on it.
+fn warp_marker(ctx: &mut Ctx, x: &Value) -> Option<WarpMarker> {
+    const FIELDS: &[&str] = &["beat", "seconds"];
+    let f = Fields::of(ctx, x, "WarpMarker", FIELDS)?;
+    let before = ctx.count();
+    let beat = f.req(ctx, "beat", signed_beat_field);
+    let seconds = f.req(ctx, "seconds", |c, x| v::float(c, x, Bounds::ge("0")));
+    f.finish(ctx);
+    if ctx.count() > before {
+        return None;
+    }
+    Some(WarpMarker { beat: beat?, seconds: seconds? })
 }
 
 /// A MIDI pitch, 0 to 127, given as a number or as a note name such as C4
@@ -4373,13 +4507,13 @@ impl Project {
         })
     }
 
-    /// 3 for a song whose tempo changes, which an engine that knows only
-    /// versions 1 and 2 refuses rather than playing everything after the
-    /// first change at the wrong time; 2 for a song with a MIDI track, which
+    /// 3 for a song whose tempo changes or with a warped clip, which an
+    /// engine that knows only versions 1 and 2 refuses rather than playing
+    /// everything after the first change, or the warped clip, at the wrong time; 2 for a song with a MIDI track, which
     /// an engine that knows only version 1 refuses; otherwise 1, so that such
     /// a song saves as it did.
     pub fn schema_version(&self) -> i64 {
-        if self.tempo_lane().is_some() {
+        if self.tempo_lane().is_some() || self.tracks.iter().any(|t| t.audio.iter().any(|c| c.warp.is_some())) {
             3
         } else if self.tracks.iter().any(|t| t.midi.is_some()) {
             2

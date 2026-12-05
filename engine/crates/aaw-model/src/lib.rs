@@ -26,6 +26,7 @@ pub mod schema;
 pub mod tempo;
 pub mod validate;
 pub mod value;
+pub mod warp;
 pub mod yaml_emit;
 pub mod yaml_load;
 

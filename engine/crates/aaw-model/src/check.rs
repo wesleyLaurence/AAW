@@ -43,6 +43,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("release-cut", "The last note's release runs past the song's end, and the end fade cuts it."),
     ("stretch-without-tempo", "A pad or audio clip is to be stretched with preserve_pitch (or an audio clip with preserve_formants) but has no source_bpm and no transpose, so nothing is stretched."),
     ("stretch-audible", "A pad or audio clip is stretched more than about 8% from its source_bpm, which can be heard: at the song's tempo, or with a tempo lane at a tempo it plays in."),
+    ("warp-audible", "A warped audio clip plays a stretch between its markers more than about 8% faster or slower than its file, which can be heard; the warning names the marker the stretch starts at."),
+    ("warp-markers-close", "Two warp markers of an audio clip are closer than a sixteenth note, where a stretcher can be heard joining the stretches."),
     ("tempo-step-off-bar", "A step of the master's tempo lane is not on a bar line, where a step is counted; daw tempo set places one on a bar."),
     ("lane-on-bypassed-effect", "An automation lane moves a field of a bypassed effect."),
     ("audio-clip-silent", "An audio clip has nothing of its file to play: it starts at or past its file's end, or ends before it starts once the lead of the clip after it is taken. It is silent; remove it, or trim or move it onto its audio."),
@@ -161,6 +163,7 @@ fn bar_runs(bars: &BTreeSet<i64>) -> String {
 /// whose file is not in it is left out of the checks of where clips sound.
 pub fn check(p: &Project, seconds: &HashMap<String, f64>) -> Vec<Warning> {
     let mut out = stretch(p, seconds);
+    out.extend(warps(p));
     out.extend(silent_clips(p, seconds));
     out.extend(tempo_steps(p));
     out.extend(bypassed_lanes(p));
@@ -241,6 +244,67 @@ fn silent_clips(p: &Project, seconds: &HashMap<String, f64>) -> Vec<Warning> {
     out
 }
 
+/// Warped clips with a stretch far from their file's speed, by the marker it
+/// starts at, at the tempos it plays at, and markers too close to join.
+fn warps(p: &Project) -> Vec<Warning> {
+    let map = p.tempo_map();
+    let sixteenth = BigRational::new(1.into(), 4.into());
+    let mut out = Vec::new();
+    for t in &p.tracks {
+        for (i, clip) in t.audio.iter().enumerate() {
+            let Some(warp) = clip.warp_map() else { continue };
+            let path = format!("tracks.{}.audio.{i}", t.id);
+            let at = clip.at_exact();
+            let parts = clip.warp_parts(crate::warp::JOIN_MS);
+            let mut worst: Option<(f64, BigRational, f64)> = None;
+            for (k, part) in parts.iter().enumerate() {
+                let Some(bpm) = part.source_bpm else { continue };
+                let from = part.at_exact().to_f64().unwrap_or(0.0);
+                let to = parts.get(k + 1).map_or(from, |n| n.at_exact().to_f64().unwrap_or(from));
+                let mut tempos = vec![map.tempo_at(from)];
+                tempos.extend(map.changes_between(from, to).map(|s| s.bpm));
+                for tempo in tempos {
+                    let percent = (tempo / bpm - 1.0) * 100.0;
+                    if worst.as_ref().is_none_or(|w| percent.abs() > w.0.abs()) {
+                        worst = Some((percent, part.at_exact() - &at, tempo));
+                    }
+                }
+            }
+            if let Some((percent, beat, tempo)) = worst.filter(|w| w.0.abs() > 8.0) {
+                let at_tempo = if map.constant_tempo().is_some() { String::new() } else { format!(" where the song is at {}", float_repr(tempo)) };
+                out.push(
+                    Warning::new(
+                        "warp-audible",
+                        format!(
+                            "{}.audio.{i}: the stretch from its marker at beat {} plays {percent:+.1}% against its file{at_tempo}; more than about 8% can be heard",
+                            t.id,
+                            beat_text(&beat)
+                        ),
+                        vec![path.clone()],
+                    )
+                    .at(&at + &beat),
+                );
+            }
+            if let Some(w) = warp.points().windows(2).find(|w| &w[1].0 - &w[0].0 < sixteenth) {
+                out.push(
+                    Warning::new(
+                        "warp-markers-close",
+                        format!(
+                            "{}.audio.{i}: warp markers at beats {} and {} are closer than a sixteenth note, where the stretches can be heard joining",
+                            t.id,
+                            beat_text(&w[0].0),
+                            beat_text(&w[1].0)
+                        ),
+                        vec![path],
+                    )
+                    .at(&at + &w[0].0),
+                );
+            }
+        }
+    }
+    out
+}
+
 /// Steps of the tempo lane that are not on a bar line.
 fn tempo_steps(p: &Project) -> Vec<Warning> {
     let Some(lane) = p.tempo_lane() else { return Vec::new() };
@@ -280,7 +344,8 @@ fn stretch(p: &Project, seconds: &HashMap<String, f64>) -> Vec<Warning> {
         // A pad plays wherever a note does: at every tempo of the song. A
         // clip plays at the tempos of the steps it sounds in.
         let pads = t.sound_pads().iter().map(|(name, pad)| (name.clone(), pad_path(t, name), pad.stretch, pad.source_bpm, 0.0, every.clone()));
-        let clips = t.audio.iter().enumerate().map(|(i, clip)| {
+        // A warped clip's speeds are its markers', which `warps` checks.
+        let clips = t.audio.iter().enumerate().filter(|(_, clip)| clip.warp.is_none()).map(|(i, clip)| {
             let at = clip.at_exact().to_f64().unwrap_or(0.0);
             let end = clip.sound_end(&map, seconds.get(&clip.sample).copied()).unwrap_or(at);
             let mut tempos = vec![map.tempo_at(at)];

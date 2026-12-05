@@ -33,6 +33,7 @@ use std::time::Duration;
 
 mod batch;
 mod follow;
+mod warp;
 mod generate;
 
 // Debug builds abort when the audio callback allocates.
@@ -725,6 +726,40 @@ enum AudioCmd {
         /// How long before the beat this clip starts, 5 ms unless given.
         #[arg(long)]
         lead_ms: Option<f64>,
+    },
+    /// Pin seconds of a clip's file to its beats, so a song that drifts or
+    /// changes tempo plays on the grid: --to-beats pins each downbeat of its
+    /// beat map (daw samples beats on its file), or each beat with --by beat,
+    /// to the clip's bars, the file's bar N on the clip's start; --add BEAT
+    /// --seconds S adds a marker (at the second playing there without
+    /// --seconds), --move BEAT --seconds S pins another second to it, --remove
+    /// BEAT takes it out and --clear unwarps the clip. BEAT counts from the
+    /// clip's start. The reply gives the stretches furthest from the file's
+    /// speed.
+    #[command(group(clap::ArgGroup::new("what").required(true).args(["to_beats", "add", "move_", "remove", "clear"])))]
+    Warp {
+        project: Song,
+        clip: String,
+        #[arg(long)]
+        to_beats: bool,
+        /// With --to-beats: a marker a downbeat, or a beat.
+        #[arg(long, value_enum, default_value = "bar", requires = "to_beats")]
+        by: warp::By,
+        /// With --to-beats: the file's bar on the clip's start; the first
+        /// downbeat it plays unless given.
+        #[arg(long, requires = "to_beats")]
+        from_bar: Option<i64>,
+        #[arg(long, allow_hyphen_values = true)]
+        add: Option<String>,
+        #[arg(long = "move", allow_hyphen_values = true)]
+        move_: Option<String>,
+        /// The second of the file an added or moved marker pins.
+        #[arg(long)]
+        seconds: Option<f64>,
+        #[arg(long, allow_hyphen_values = true)]
+        remove: Option<String>,
+        #[arg(long)]
+        clear: bool,
     },
     /// Remove a range of beats from a track's audio clips and close the gap.
     Cut {
@@ -2599,6 +2634,24 @@ fn run(cli: &Cli) -> Result<Json> {
                     lead_ms: *lead_ms,
                 },
             ),
+            AudioCmd::Warp { project, clip, to_beats, by, from_bar, add, move_, seconds, remove, clear } => {
+                if *to_beats {
+                    warp::to_beats(cli, project, clip, *by, *from_bar)
+                } else {
+                    let pin = |b: &String| aaw_host::command::WarpPin { beat: parse_value(b), seconds: *seconds };
+                    edit(
+                        project,
+                        C::AudioWarp {
+                            clip: clip.clone(),
+                            markers: None,
+                            add: add.as_ref().map(pin),
+                            moved: move_.as_ref().map(pin),
+                            remove: remove.as_deref().map(parse_value),
+                            clear: *clear,
+                        },
+                    )
+                }
+            }
             AudioCmd::Cut { project, track, from, to, ms, in_ms, lead_ms } => edit(
                 project,
                 C::AudioCut {

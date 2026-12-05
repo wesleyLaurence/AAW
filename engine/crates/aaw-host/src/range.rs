@@ -583,6 +583,7 @@ impl<'a> Edit<'a> {
                 set(&mut right, "at", beat_value(at));
                 set(&mut right, "source_start_seconds", Value::Float(cut));
                 set(&mut right, "fade_in_ms", Value::Float(0.0));
+                crate::warp::shift_warp(&mut right, &(at - &span.at));
                 // The cut is at the beat: a lead on the right half would start
                 // it, and end the left, that long before the beat.
                 if let Some(m) = right.map_mut() {
@@ -680,7 +681,7 @@ impl<'a> Edit<'a> {
             let more = exact(right.get("length_beats")).unwrap_or_default();
             let music: &[&str] = match kind {
                 Kind::Note => &["notes"],
-                Kind::Audio => &["sample", "source_start_seconds", "source_end_seconds", "lead_ms", "gain_db", "fade_in_ms", "fade_out_ms", "fade_curve", "source_bpm", "stretch", "transpose"],
+                Kind::Audio => &["sample", "source_start_seconds", "source_end_seconds", "lead_ms", "gain_db", "fade_in_ms", "fade_out_ms", "fade_curve", "source_bpm", "stretch", "transpose", "warp"],
             };
             if !(same("loop_beats") && music.iter().all(|k| same(k)) && every.is_positive()) {
                 return None;
@@ -696,7 +697,10 @@ impl<'a> Edit<'a> {
             Kind::Audio => {
                 let (l, r) = (self.audio_span(left).ok()?, self.audio_span(right).ok()?);
                 let continuous = l.end.is_some_and(|end| (end - r.start).abs() < 1e-9);
-                if !(continuous && same("sample") && same("source_bpm") && same("stretch") && same("transpose") && same("gain_db") && same("fade_curve")) {
+                // The halves of a warped clip have its markers, the right's
+                // counted from where it starts.
+                let one_warp = l.warp.as_ref().map(|w| w.shifted(&(&r.at - &l.at))) == r.warp;
+                if !(continuous && one_warp && same("sample") && same("source_bpm") && same("stretch") && same("transpose") && same("gain_db") && same("fade_curve")) {
                     return None;
                 }
                 let map = out.map_mut()?;

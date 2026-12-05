@@ -11,6 +11,7 @@ sample's own classes are (harmony.py).
 
 from __future__ import annotations
 
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ import soundfile as sf
 
 from . import harmony
 from .model import beat, load, sounded
+from .timeline import warp_beat, warp_seconds
 
 
 def _heard(project) -> set[str]:
@@ -130,13 +132,20 @@ def of_song(path: Path) -> dict:
             if not file.is_file():
                 continue
             start, end = float(clip["source_start_seconds"] or 0.0), clip["source_end_seconds"]
-            rate = tempo / clip["source_bpm"] if clip["source_bpm"] else 1.0
+            source_bpm = clip["source_bpm"]
+            markers = [(Fraction(str(m["beat"])), float(m["seconds"])) for m in clip.get("warp") or []]
+            if markers:
+                # A warped clip, by the speed it starts at.
+                source_bpm = 60 / (warp_seconds(markers, Fraction(1)) - warp_seconds(markers, Fraction(0)))
+            rate = tempo / source_bpm if source_bpm else 1.0
             if clip["length_beats"] is not None:
                 beats = float(beat(clip["length_beats"]))
+            elif markers:
+                beats = max(warp_beat(markers, end if end is not None else files.length(file)), 0)
             else:
                 seconds = (end if end is not None else files.length(file)) - start
                 beats = max(seconds, 0) / rate * tempo / 60
-            shift = float(clip["transpose"]) + _repitch(tempo, clip["source_bpm"], clip["stretch"])
+            shift = float(clip["transpose"]) + _repitch(tempo, source_bpm, clip["stretch"])
             sample(t["id"], clip["sample"], file, start, end, beats, shift)
 
     samples, keyless = [], []

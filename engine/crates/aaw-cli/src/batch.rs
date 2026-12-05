@@ -25,6 +25,10 @@ const UNTYPED: &[(&str, &str)] = &[
     ("amount", "number, in the target's unit (daw describe synth, modulation)"),
     ("instrument", "an instrument object or null (daw describe midi)"),
     ("points", "list of points, each {at, value, curve, shape} (daw describe automation)"),
+    ("markers", "list of warp markers, each {beat, seconds}, the beat counted from the clip's start (daw describe tempo.warp)"),
+    ("add", "a warp marker {beat, seconds}; without seconds, the second playing there"),
+    ("move", "a warp marker {beat, seconds}: the second its beat pins now"),
+    ("remove", "beats, counted from the clip's start"),
 ];
 
 /// The objects whose fields an op takes as keys besides its own, by model,
