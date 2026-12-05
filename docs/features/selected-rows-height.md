@@ -1,34 +1,42 @@
-# Selected rows' height dragged together — proposed November 26, 2026
+# Selected rows' height dragged together — implemented December 5, 2026
 
-Status: proposed, Next item 1 of the backlog (D206).
+Backlog: Next 1, the last of the person's notes of November 26, 2026 (D206):
+"You should be able to Shift-Click a selection of tracks and adjust their all
+their track height together."
 
 ## What
 
 With several rows selected by Shift-click, dragging the lower edge of one of
 them sets every selected row to the height dragged to, as Ableton's does; a
 double-click on a selected row's edge puts every selected row back to its
-default. A row not selected is dragged alone, as today, and Option still sets
-every row.
+default. A row not selected is dragged alone, as before, and Option still
+sets every row. Escape during the drag puts every selected row back to the
+height it had.
 
-## Why
+## The app
 
-The person's note of November 26, 2026: "You should be able to Shift-Click a
-selection of tracks and adjust their all their track height together."
+- `SongModel.resizedRows(from:every:shown:)` says which rows a press on an
+  edge sets: every track, group and return with Option; the header's
+  selected rows, as a header's menu takes them (`menuRows`), when the row
+  pressed is among them; else the row alone. `shown` leaves out a selected
+  row that is not drawn, under a folded group.
+- `ArrangementView.heightDown` passes it the rows the timeline has placed.
+  The drag, its one write of `.daw/rows.json` when it ends and Escape are
+  the one-row drag's, which already took a list of rows for Option
+  ([track height](track-height.md)).
 
-Today a drag sets one row, or every row with Option
-([track height](track-height.md)); there is nothing between.
+## Decisions
 
-## Design
+- **The selection a header's menu takes.** A drag on a selected row's edge
+  sets the rows a right-click on that header would act on, so the two never
+  differ; the master is never among them, since Shift-click selects only
+  tracks and groups.
+- **A row in a folded group keeps its height.** It is not seen, so a drag
+  that changed it would surprise when the group unfolds; the person can
+  unfold and drag again.
 
-- **The selection is the header's,** tracks, groups and returns alike; the
-  master keeps its height, as with Option.
-- **One write** of `.daw/rows.json` when the drag ends, and Escape during the
-  drag puts every selected row back, as for one row.
-- **Folded rows:** a selected row inside a folded group is not shown and keeps
-  its height.
+## Limits
 
-## Done when
+- A return cannot be Shift-clicked into the selection, so a drag sets
+  returns together only with Option.
 
-A test sets three selected rows' heights from one drag and leaves the rest;
-a scripted run of the bundle drags one of two selected tracks and a picture
-shows both at the new height.

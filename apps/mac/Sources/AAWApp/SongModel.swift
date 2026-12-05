@@ -2692,6 +2692,21 @@ public final class SongModel {
         rowPath(of: row).flatMap { rowHeights[$0] }
     }
 
+    /// Every row a height can be given: the tracks, the groups and the returns.
+    var resizableRows: [RowID] {
+        let a = arrangement
+        return a.tracks.map { .track($0.key) } + a.groups.map { .group($0.key) } + a.returns.map { .bus($0.key) }
+    }
+
+    /// The rows a drag on a row's lower edge sets: every row with `every`,
+    /// as Option gives; the selected rows when the row is among them, those
+    /// `shown` alone, since a row in a folded group keeps its height; else
+    /// the row alone.
+    func resizedRows(from row: RowID, every: Bool, shown: (RowID) -> Bool = { _ in true }) -> [RowID] {
+        if every { return resizableRows }
+        return menuRows(row).filter { $0 == row || ($0 != .master && shown($0)) }
+    }
+
     /// Gives rows a height, or their default with nil; kept with the project
     /// when `keep`, as a drag is when it ends.
     func setRowHeight(_ height: CGFloat?, of rows: [RowID], keep: Bool) {

@@ -98,15 +98,15 @@ Proposed, in the order of Next in the backlog:
 | [the equalizer's output gain](features/eq-output.md) | Built |
 | [effects dragged onto a track and along a chain](features/effect-drags.md) | Built |
 | [a group's color for its tracks](features/group-colors.md) | Built |
-| [selected rows' height dragged together](features/selected-rows-height.md) | Next 1; proposed |
-| [tempo changes and warp markers](features/tempo-and-warp.md) | Its first three items and the tempo in the app built; the rest Next 2–4 |
+| [selected rows' height dragged together](features/selected-rows-height.md) | Built |
+| [tempo changes and warp markers](features/tempo-and-warp.md) | Its first three items and the tempo in the app built; the rest Next 1–3 |
 | [folders as a tree in the browser](features/browser-folders.md) | Built |
 | [what makes the person wait](features/performance.md) | Built |
 | [colors for tracks and clips](features/colors.md) | Built |
 | [a track's height dragged](features/track-height.md) | Built |
 | [names with spaces](features/display-names.md) | Built |
 | [the Drum Rack, and patterns gone](features/drum-rack.md) | Built |
-| [reverse-engineering a song](features/reverse-engineer.md) | Items 1–6 built; the rest Next 5 |
+| [reverse-engineering a song](features/reverse-engineer.md) | Items 1–6 built; the rest Next 4 |
 | [the agent panel](features/agent-panel.md) | Built |
 | [the agent panel's look](features/agent-panel-look.md) | Built |
 | [skills as slash commands](features/skill-commands.md) | Built |

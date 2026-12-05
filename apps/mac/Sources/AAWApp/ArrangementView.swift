@@ -1285,16 +1285,11 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         edges().first { $0.header.edge.contains(p) }
     }
 
-    /// Every row a height can be given: the tracks, the groups and the returns.
-    private var resizableRows: [RowID] {
-        let a = model.arrangement
-        return a.tracks.map { .track($0.key) } + a.groups.map { .group($0.key) } + a.returns.map { .bus($0.key) }
-    }
-
     /// A press on a row's lower edge: a drag from it sets the row's height,
-    /// every row's with Option, and twice puts it back to its default.
+    /// every selected row's when it is selected, every row's with Option,
+    /// and twice puts them back to their default.
     private func heightDown(_ id: RowID, _ header: HeaderLayout, at p: CGPoint, _ event: NSEvent) {
-        let rows = event.modifierFlags.contains(.option) ? resizableRows : [id]
+        let rows = model.resizedRows(from: id, every: event.modifierFlags.contains(.option)) { self.frame(of: $0) != nil }
         if event.clickCount == 2 {
             model.setRowHeight(nil, of: rows, keep: true)
             show(model.arrangement, animated: true)
