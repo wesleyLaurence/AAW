@@ -165,6 +165,10 @@ pub enum Edit {
     /// name, as one step; none takes their own color away, so a clip takes
     /// its track's and a track one by its place.
     Color { rows: Vec<Row>, clips: Vec<u64>, color: Option<String> },
+    /// Colors every track under a group, in the groups within it too, with
+    /// the color the group is drawn in, as one step: Apply Group Color to
+    /// Tracks.
+    GroupColorTracks { group: u64 },
     /// Adds a note to a note clip at a beat of the clip, one step of `grid`
     /// long: on the step under the beat, exactly, unless `free`. The note is
     /// what the edit makes.
@@ -1313,6 +1317,11 @@ pub fn commands(doc: &Doc, edit: &Edit, files: &Files, directory: &Path) -> Resu
             }
             out.extend(clips.iter().map(|key| json!({"op": "clip.color", "clip": clip(key), "color": color})));
             Ok(out)
+        }
+        Edit::GroupColorTracks { group } => {
+            let tree = doc.tree();
+            let id = items(&tree, "groups").iter().find(|i| i.handle == *group).and_then(|i| i.node.field("id").map(str::to_string));
+            Ok(vec![json!({"op": "group.color-tracks", "group": id.ok_or("The group is no longer in the song")?})])
         }
         Edit::NoteAdd { clip: key, at, free, grid, pitch } => {
             let tree = doc.tree();

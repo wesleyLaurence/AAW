@@ -172,6 +172,11 @@ pub enum Command {
         #[serde(default, deserialize_with = "given", skip_serializing_if = "Option::is_none")]
         parent: Option<Option<String>>,
     },
+    /// Colors every track under a group, in the groups within it too, with
+    /// the color the group is drawn in: its own, or the default by its
+    /// place. The groups within keep theirs.
+    #[serde(rename = "group.color-tracks")]
+    GroupColorTracks { group: String },
 
     // Clips
     #[serde(rename = "clip.add")]
@@ -2327,6 +2332,19 @@ impl<'a> Edit<'a> {
                     self.place_tracks(&rows, at)?;
                 }
                 out.label = moved_label("group", &name, was.as_deref(), to.as_deref(), *index);
+            }
+            GroupColorTracks { group } => {
+                let loc = self.at(&format!("groups.{group}"))?;
+                let name = self.name(&loc);
+                let color = self.group_shown_color(&name).expect("found above");
+                let tracks = self.tracks_under(&name);
+                if tracks.is_empty() {
+                    return Err(format!("{name}: no tracks under it to color"));
+                }
+                for t in &tracks {
+                    self.set_leaf(t, "color", Value::str(&color));
+                }
+                out.label = format!("Color the tracks of {name} {color}");
             }
             TrackRename { track, to } => {
                 let loc = self.track(track)?;

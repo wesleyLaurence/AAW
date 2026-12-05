@@ -21,6 +21,9 @@ public enum ContextMenu {
         case freeze
         /// A color of Color ▸, by name, or none for the row's own taken away.
         case color(String?)
+        /// Apply Group Color to Tracks on a group: every track under it
+        /// takes the color the group is drawn in.
+        case colorTracks
     }
 
     /// One choice of an audio track's Input submenu.
@@ -145,10 +148,13 @@ public enum ContextMenu {
     /// Remove from Group when it is in a group. Both offer Move to Group
     /// with the `groups` submenu, when given. A track offers Freeze Track,
     /// or Unfreeze Track while it is frozen (`frozen`). Every row but the
-    /// master offers Color with the `colors` submenu, when given.
+    /// master offers Color with the `colors` submenu, when given. A group
+    /// offers Apply Group Color to Tracks after it, which can be chosen
+    /// while it has tracks under it (`hasTracks`).
     public static func row(kind: HeaderLayout.Kind, muted: Bool, soloed: Bool, automationShown: Bool, grouped: Bool = false,
                            inputs: [Item<RowAction>]? = nil, frozen: Bool = false,
-                           groups: [Item<RowAction>]? = nil, colors: [Item<RowAction>]? = nil) -> [Item<RowAction>] {
+                           groups: [Item<RowAction>]? = nil, colors: [Item<RowAction>]? = nil,
+                           hasTracks: Bool = true) -> [Item<RowAction>] {
         var items: [Item<RowAction>] = []
         if kind != .master {
             items.append(Item(title: "Rename", action: .rename, key: "r"))
@@ -200,6 +206,9 @@ public enum ContextMenu {
             items.append(.separator)
             if let colors {
                 items.append(Item(title: "Color", action: .color(nil), children: colors))
+            }
+            if kind == .group {
+                items.append(Item(title: "Apply Group Color to Tracks", action: .colorTracks, enabled: hasTracks))
             }
             items.append(Item(title: "Delete", action: .delete, key: "\u{8}", command: false))
         }

@@ -507,3 +507,13 @@ def test_a_track_added_in_a_group_from_the_command_line_takes_its_color(mix):
     tracks = {t["id"]: t for t in load(path)["tracks"]}
     assert (tracks["clap"]["color"], tracks["clap"]["group"]) == ("white", "drums")
     assert tracks["hat"]["color"] == "red"
+
+
+def test_a_groups_color_is_applied_to_its_tracks_from_the_command_line(mix):
+    path, _ = mix
+    daw("group", "add", path, "drums", "--tracks", "snare,kick")
+    daw("set", path, "groups.drums.color", "white")
+    daw("set", path, "tracks.kick.color", "red")
+    daw("group", "color-tracks", path, "drums")
+    tracks = {t["id"]: t for t in load(path)["tracks"]}
+    assert tracks["snare"]["color"] == tracks["kick"]["color"] == "white"
