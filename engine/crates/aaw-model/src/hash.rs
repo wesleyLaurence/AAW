@@ -37,6 +37,8 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // An audio clip's warp markers.
+        vec![added("warp", Value::None)],
         // An equalizer's output gain; a saturation and an overdrive have the
         // key too, so only a mapping with bands loses it.
         vec![Added { key: "output_db", default: Value::Float(0.0), beside: Some("bands"), unless: None }],

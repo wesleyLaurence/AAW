@@ -183,6 +183,23 @@
           "default": null,
           "description": "The clip's own color in the app, one of the named colors daw describe project lists; left out, it takes its track's.",
           "title": "Color"
+        },
+        "warp": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WarpMarker"
+              },
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds of the file pinned to beats of the clip, beats and seconds both rising: the clip plays at one speed between two markers, the nearest pair's before the first and after the last, and follows the song's tempo. source_bpm must be null; source_start_seconds is the second they give beat 0. daw audio warp sets them.",
+          "title": "Warp"
         }
       },
       "required": [
@@ -3764,6 +3781,37 @@
         "type"
       ],
       "title": "Velocity",
+      "type": "object"
+    },
+    "WarpMarker": {
+      "additionalProperties": false,
+      "description": "A second of an audio clip's file pinned to a beat of the clip, counted from its start; before it when negative.",
+      "properties": {
+        "beat": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Beat"
+        },
+        "seconds": {
+          "minimum": 0,
+          "title": "Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "beat",
+        "seconds"
+      ],
+      "title": "WarpMarker",
       "type": "object"
     }
   },

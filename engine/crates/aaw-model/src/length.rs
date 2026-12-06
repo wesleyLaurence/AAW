@@ -19,6 +19,9 @@ impl AudioClip {
 
     /// Beats the clip takes from its start to play `seconds` of its file.
     pub fn beats_for_file(&self, map: &TempoMap, seconds: f64) -> f64 {
+        if let Some(w) = self.warp_map() {
+            return w.beat_at(self.source_start_seconds + seconds);
+        }
         let at = self.at_exact().to_f64().unwrap_or(0.0);
         match (map.constant_tempo(), self.source_bpm) {
             (Some(t), _) => seconds / self.seconds_per_beat(t),
@@ -29,6 +32,9 @@ impl AudioClip {
 
     /// Seconds of its file the clip plays in its first `beats`.
     pub fn file_for_beats(&self, map: &TempoMap, beats: f64) -> f64 {
+        if let (Some(w), Some(b)) = (self.warp_map(), BigRational::from_float(beats)) {
+            return w.seconds_at(&b) - self.source_start_seconds;
+        }
         let at = self.at_exact().to_f64().unwrap_or(0.0);
         match (map.constant_tempo(), self.source_bpm) {
             (Some(t), _) => beats * self.seconds_per_beat(t),
@@ -67,8 +73,13 @@ impl AudioClip {
             (None, None) => map.opening(),
         };
         let fade = self.fade_out_ms / 1000.0 * tempo / 60.0;
+        // A warped clip plays its last stretch's speed past its end.
+        let per_beat = match (self.warp_map(), self.source_end_seconds) {
+            (Some(w), Some(end)) => BigRational::from_float(w.beat_at(end)).map_or(self.seconds_per_beat(tempo), |b| w.seconds_per_beat(&b)),
+            _ => self.seconds_per_beat(tempo),
+        };
         match (self.source_end_seconds, file) {
-            (Some(end), Some(file)) => fade.min(((file - end) / self.seconds_per_beat(tempo)).max(0.0)),
+            (Some(end), Some(file)) => fade.min(((file - end) / per_beat).max(0.0)),
             (Some(_), None) => fade,
             (None, _) => 0.0,
         }

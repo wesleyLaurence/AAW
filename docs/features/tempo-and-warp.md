@@ -5,12 +5,13 @@ Status: item 1, a beat map through tempo changes, built November 26, 2026
 changes in the song, built November 26, 2026 ([tempo changes](tempo-changes.md)
 is its reference, with its decisions); item 3, the grid following a song,
 built November 26, 2026 ([tempo follow](tempo-follow.md) is its reference,
-with its decisions); items 4–6 proposed, built in order, each its own branch
-and pull request (D205). The tempo half of item 5, the tempo edited in the
-app, built November 27, 2026 among the person's notes of November 26, 2026
-(D206) ([tempo in the app](tempo-in-app.md) is its reference, with its
-decisions); warp markers, warp markers in the app and item 6 are Next items
-7–9.
+with its decisions); item 4, warp markers, built December 5, 2026
+([warp markers](warp-markers.md) is its reference, with its decisions);
+items 5–6 proposed, built in order, each its own branch and pull request
+(D205). The tempo half of item 5, the tempo edited in the app, built
+November 27, 2026 among the person's notes of November 26, 2026 (D206)
+([tempo in the app](tempo-in-app.md) is its reference, with its decisions);
+warp markers in the app and item 6 are Next items 1–2.
 
 ## What
 
@@ -254,6 +255,10 @@ bar; `--keep-time` on a song built at one tempo renders the same audio before
 and after, within the stretcher's own differences.
 
 ### 4. Warp markers
+
+Built December 5, 2026; [warp markers](warp-markers.md) is its reference,
+and its choices are under its Decisions. What follows is the design as
+proposed.
 
 **In the song.** An audio clip may have `warp`, a list of at least two
 markers, each a file's second pinned to a beat counted from the clip's `at`:

@@ -371,7 +371,9 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
     let follows = |stretch: Stretch, bpm: Option<f64>| stretch.keeps_pitch() && bpm.is_some_and(|bpm| map.steps().iter().any(|s| s.bpm != bpm));
     let stretches = p.tracks.iter().any(|t| {
         t.sound_pads().values().any(|pad| follows(pad.stretch, pad.source_bpm))
-            || t.audio.iter().any(|c| follows(c.stretch, c.source_bpm) || (c.stretch.keeps_pitch() && c.transpose != 0.0))
+            || t.audio.iter().any(|c| {
+                follows(c.stretch, c.source_bpm) || (c.stretch.keeps_pitch() && (c.transpose != 0.0 || c.warp.is_some()))
+            })
     });
     if stretches {
         dependencies.push((

@@ -70,6 +70,11 @@ impl Edit<'_> {
                 "{name} is stretched to the song's tempo by its source_bpm: the tempo follows a clip that plays its file at its own speed. Set its source_bpm to null first"
             ));
         }
+        if node.get("warp").is_some_and(|n| !matches!(n, Node::Leaf(Value::None))) {
+            return Err(format!(
+                "{name} is warped onto the grid by its markers: the tempo follows a clip that plays its file at its own speed. Clear its markers first (daw audio warp --clear)"
+            ));
+        }
         if node.get("loop_beats").is_some_and(|n| !matches!(n, Node::Leaf(Value::None))) {
             return Err(format!("{name} is looped: the tempo follows a clip that plays its file once"));
         }

@@ -37,6 +37,7 @@ import shlex
 import struct
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -343,17 +344,37 @@ class Played:
         # What it is heard moved by: its transpose, and a repitched tempo of its own
         # played at the song's.
         self.semitones = transpose + (12 * np.log2(tempo / source_bpm) if repitched and source_bpm else 0.0)
+        # A warped clip's markers pin its file to its beats; a repitched one
+        # is heard moved by its speed where it starts.
+        self.warp = [(Fraction(str(m["beat"])), float(m["seconds"])) for m in clip.get("warp") or []]
+        if self.warp:
+            from .timeline import warp_seconds
+
+            self.per_beat = warp_seconds(self.warp, Fraction(1)) - warp_seconds(self.warp, Fraction(0))
+            self.semitones = transpose + (12 * np.log2(self.per_beat * tempo / 60) if repitched else 0.0)
         ends = [file_seconds]
         if clip.get("source_end_seconds") is not None:
             ends.append(float(clip["source_end_seconds"]))
         for beats_long in (clip.get("loop_beats"), clip.get("length_beats")):
             if beats_long is not None:
-                ends.append(self.start + float(beats_long) * self.per_beat)
+                ends.append(self.file_at(float(beats_long)))
         self.end = min(ends)
         self.loops = clip.get("loop_beats") is not None
 
+    def file_at(self, beats: float) -> float:
+        """The second of its file the clip plays `beats` after its start."""
+        if self.warp:
+            from .timeline import warp_seconds
+
+            return warp_seconds(self.warp, Fraction(beats).limit_denominator(1 << 20))
+        return self.start + beats * self.per_beat
+
     def beat(self, seconds: float) -> float:
         """The song's beat where the clip plays a time of its file."""
+        if self.warp:
+            from .timeline import warp_beat
+
+            return self.at + warp_beat(self.warp, seconds)
         return self.at + (seconds - self.start) / self.per_beat
 
 

@@ -629,7 +629,7 @@ fn prepare_ahead(p: &Project, directory: &Path, cache: &mut Cache, tracks: &[usi
 
 /// How long the parts of a stretched clip that crosses a tempo step take to
 /// cross over, before the step's beat.
-const STEP_JOIN_MS: f64 = 5.0;
+const STEP_JOIN_MS: f64 = aaw_model::warp::JOIN_MS;
 
 /// Loads and prepares pad audio through a cache.
 pub struct Sampler<'a> {
@@ -692,10 +692,12 @@ impl<'a> Sampler<'a> {
     /// A track's audio clips as they play: each looped clip as its
     /// repetitions, so the engine plays what it would play from copies, and
     /// none deactivated, so a clip before one leaves as if nothing followed
-    /// it. A clip with a tempo of its own that crosses a step of the song's
+    /// it. A warped clip plays as a part a stretch between its markers, each
+    /// with the tempo of its own that stretch has. A clip with a tempo of its own that crosses a step of the song's
     /// tempo plays as a part a step, each stretched to its step's tempo.
     fn played(&mut self, t: &aaw_model::Track) -> Result<Vec<AudioClip>, String> {
-        let repeated: Vec<AudioClip> = t.audio.iter().filter(|c| c.active).flat_map(|c| c.repetitions(&self.map)).collect();
+        let repeated: Vec<AudioClip> =
+            t.audio.iter().filter(|c| c.active).flat_map(|c| c.repetitions(&self.map)).flat_map(|c| c.warp_parts(STEP_JOIN_MS)).collect();
         if self.map.constant_tempo().is_some() {
             return Ok(repeated);
         }

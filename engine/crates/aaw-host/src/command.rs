@@ -54,6 +54,16 @@ pub struct Pin {
     pub beats: i64,
 }
 
+/// A warp marker given to `audio.warp`: the clip's beat, counted from its
+/// start and before it when negative, and the second of its file pinned
+/// there; without `seconds`, an added marker pins the second playing there now.
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WarpPin {
+    pub beat: Json,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+}
+
 fn one() -> i64 {
     1
 }
@@ -434,6 +444,26 @@ pub enum Command {
         in_ms: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lead_ms: Option<f64>,
+    },
+    /// An audio clip's warp markers, seconds of its file pinned to its beats
+    /// counted from its start: `markers` all of them, or one `add`ed (at the
+    /// second playing there unless given), `move`d to another second or
+    /// `remove`d, or `clear` to unwarp it. A clip without markers is first
+    /// given the two its playing implies, at its start and its end, and
+    /// loses its `source_bpm` to them.
+    #[serde(rename = "audio.warp")]
+    AudioWarp {
+        clip: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        markers: Option<Vec<WarpPin>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add: Option<WarpPin>,
+        #[serde(default, rename = "move", skip_serializing_if = "Option::is_none")]
+        moved: Option<WarpPin>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remove: Option<Json>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        clear: bool,
     },
     /// Removes the beats from `from` to `to` of a track's audio clips, moves
     /// what follows earlier to close the gap, and crossfades the join.
@@ -1244,7 +1274,7 @@ pub(crate) fn beat_at(j: &Json) -> Result<BigRational> {
 }
 
 /// A number of beats to move by, exactly, which may be negative: `-1/48`.
-fn offset_at(j: &Json) -> Result<BigRational> {
+pub(crate) fn offset_at(j: &Json) -> Result<BigRational> {
     let negated = match j {
         Json::String(t) => t.trim().strip_prefix('-').map(|rest| Json::String(rest.to_string())),
         Json::Number(n) if n.as_f64().is_some_and(|x| x < 0.0) => {
@@ -1284,6 +1314,9 @@ pub(crate) struct Span {
     pub(crate) length: Option<BigRational>,
     /// How far into its loop a looped clip starts.
     pub(crate) offset: BigRational,
+    /// A warped clip's markers: its file's seconds pinned to its beats,
+    /// whatever the song's tempo.
+    pub(crate) warp: Option<aaw_model::warp::Warp>,
 }
 
 impl Span {
@@ -1310,11 +1343,26 @@ impl Span {
             every: exact(clip.get("loop_beats")),
             length: exact(clip.get("length_beats")),
             offset: exact(clip.get("loop_offset_beats")).unwrap_or_default(),
+            warp: Span::warp_of(clip),
         })
+    }
+
+    /// A clip's warp markers, when it has them and they are one.
+    pub(crate) fn warp_of(clip: &Node) -> Option<aaw_model::warp::Warp> {
+        let points = clip
+            .get("warp")?
+            .items()
+            .iter()
+            .map(|m| Some((offset_at(&node_json(m.node.get("beat")?)).ok()?, number(m.node.get("seconds"))?)))
+            .collect::<Option<Vec<_>>>()?;
+        aaw_model::warp::Warp::new(points).ok()
     }
 
     /// The seconds of the file that play on a beat.
     pub(crate) fn source(&self, beat: &BigRational) -> f64 {
+        if let Some(w) = &self.warp {
+            return w.seconds_at(&(beat - &self.at));
+        }
         if let Some((map, repitch)) = &self.map {
             let (at, to) = (num_traits::ToPrimitive::to_f64(&self.at).unwrap_or(0.0), num_traits::ToPrimitive::to_f64(beat).unwrap_or(f64::NAN));
             return self.start + map.seconds_between(at, to) * repitch;
@@ -1338,6 +1386,10 @@ impl Span {
     pub(crate) fn end_beat(&self) -> Option<BigRational> {
         if let Some(length) = &self.length {
             return Some(&self.at + length);
+        }
+        if let Some(w) = &self.warp {
+            let beats = w.beat_at(self.stop()?.max(self.start)).max(0.0);
+            return Some(&self.at + BigRational::from_float(beats)?);
         }
         let seconds = (self.stop()? - self.start).max(0.0);
         if let Some((map, repitch)) = &self.map {
@@ -2615,6 +2667,7 @@ impl<'a> Edit<'a> {
                                 let span = self.span(&loc)?;
                                 let from = span.source(&(&span.at + &offset));
                                 self.set_leaf(&loc, "source_start_seconds", Value::Float(from));
+                                crate::warp::shift_warp(self.node_mut(&loc), &offset);
                                 // It starts inside its audio, which a lead would play before.
                                 if let Some(m) = self.node_mut(&loc).map_mut() {
                                     m.shift_remove("lead_ms");
@@ -3227,6 +3280,7 @@ impl<'a> Edit<'a> {
                     // The cut is at the beat: a lead on the right half would
                     // start it, and end the left, that long before the beat.
                     fields.shift_remove("lead_ms");
+                    crate::warp::shift_warp(&mut right, &(&at - &span.at));
                 }
                 out.made.push(self.insert(&owner, "audio", Some(i + 1), right)?);
                 out.label = format!("Split audio clip {name} at beat {}", beat_text(&at));
@@ -3267,6 +3321,7 @@ impl<'a> Edit<'a> {
                     from = from.max(0.0);
                     self.set_leaf(&loc, "at", beat_value(&at));
                     self.set_leaf(&loc, "source_start_seconds", Value::Float(from));
+                    crate::warp::shift_warp(self.node_mut(&loc), &(&at - &span.at));
                 }
                 if let Some(end) = end {
                     let to = span.source(&beat_at(end)?);
@@ -3276,6 +3331,9 @@ impl<'a> Edit<'a> {
                     self.set_leaf(&loc, "source_end_seconds", Value::Float(to));
                 }
                 out.label = format!("Trim audio clip {name}");
+            }
+            AudioWarp { clip, markers, add, moved, remove, clear } => {
+                self.audio_warp(clip, markers.as_deref(), add.as_ref(), moved.as_ref(), remove.as_ref(), *clear, &mut out)?;
             }
             AudioCrossfade { clip, ms, in_ms, lead_ms } => {
                 let (owner, i) = self.member(clip, "audio", "an audio clip")?;
@@ -3335,6 +3393,7 @@ impl<'a> Edit<'a> {
                             let mut right = item.node;
                             set(&mut right, "at", beat_value(&from));
                             set(&mut right, "source_start_seconds", Value::Float(span.source(&to)));
+                            crate::warp::shift_warp(&mut right, &(&to - &span.at));
                             let handle = handle.take().unwrap_or_else(|| {
                                 let h = self.fresh();
                                 out.made.push(h);

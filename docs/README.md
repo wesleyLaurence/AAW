@@ -32,6 +32,7 @@ Built:
 | [manual BPM](features/tempo-control.md) | Editable session tempo in the transport bar |
 | [tempo changes](features/tempo-changes.md) | A `tempo` lane on the master, steps that everything placed in beats follows, and `daw tempo` |
 | [tempo follow](features/tempo-follow.md) | `daw tempo follow`: the tempo lane written from a song played live, so its bars are the session's |
+| [warp markers](features/warp-markers.md) | An audio clip's `warp`, its file's seconds pinned to its beats, kept through edits, and `daw audio warp` |
 | [tempo in the app](features/tempo-in-app.md) | The master's Tempo lane edited by hand, the tempo field setting the step at the playhead, Follow This Clip, and audio clips drawn through the steps |
 | [effects](features/effects.md) | Insert effects on tracks, returns and the master, sidechain compression, the limiter, delay, reverb, and sends to returns |
 | [automation](features/automation.md) | Lanes for levels, pans, sends and effect parameters |

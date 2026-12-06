@@ -90,7 +90,7 @@ render artifacts did not change
 
 Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
 
-- `aaw-model`: the strict schema (version 1, 2 with MIDI tracks, and 3 with a tempo lane), exact musical time and the song's tempo map (`tempo.rs`: steps of the master's tempo lane, or one tempo, turning beats into frames and seconds for every reader; see [tempo-changes.md](features/tempo-changes.md)), stable YAML, validation,
+- `aaw-model`: the strict schema (version 1, 2 with MIDI tracks, and 3 with a tempo lane or a warped clip), exact musical time and the song's tempo map (`tempo.rs`: steps of the master's tempo lane, or one tempo, turning beats into frames and seconds for every reader; see [tempo-changes.md](features/tempo-changes.md)), stable YAML, validation,
   hashes, the event schedule, the schema `daw describe` prints, and the
   warnings `daw check` gives of a valid song, each with a code (`check`); see
   [musical-checks.md](features/musical-checks.md).
@@ -325,7 +325,7 @@ processing never allocates, so it runs in the audio callback. No second engine e
 ## Format
 
 Required top-level fields: `session`. Optional `samples`, `tracks`,
-`groups`, `returns`, `sections`, `markers` and `master`. `schema_version` is 3 in a song with a tempo lane on the master, and otherwise 2 in a song with a MIDI
+`groups`, `returns`, `sections`, `markers` and `master`. `schema_version` is 3 in a song with a tempo lane on the master or a warped audio clip, and otherwise 2 in a song with a MIDI
 track and 1 in any other, which saves byte for byte as it did before MIDI
 tracks; either is read (D63). Unknown fields are rejected, and an edit that
 names one is told the nearest field. Run `daw describe TOPIC` for each field's
@@ -376,7 +376,9 @@ repetition a copy with the clip's fades, the first from `loop_offset_beats`
 into the loop when it has one, see
 [looping-clips.md](features/looping-clips.md); one with `transpose` moves its
 pitch, shorter by repitching or at its length by the stretcher, see
-[clip-pitch.md](features/clip-pitch.md)), `effects`, `sends`, `automation`, an optional `group`, the
+[clip-pitch.md](features/clip-pitch.md); one with `warp` has seconds of its file pinned to its beats and
+plays a part a stretch between them, see
+[warp-markers.md](features/warp-markers.md)), `effects`, `sends`, `automation`, an optional `group`, the
 group the track's output goes into instead of the master sum, and an optional
 `input`, where the track records from: `{device: NAME, channels: [1]}` an
 input device by part of its name or `default` for the one chosen in the audio
