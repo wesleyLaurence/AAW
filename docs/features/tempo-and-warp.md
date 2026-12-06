@@ -11,7 +11,8 @@ items 5–6 proposed, built in order, each its own branch and pull request
 (D205). The tempo half of item 5, the tempo edited in the app, built
 November 27, 2026 among the person's notes of November 26, 2026 (D206)
 ([tempo in the app](tempo-in-app.md) is its reference, with its decisions);
-warp markers in the app and item 6 are Next items 1–2.
+its warp half, December 5, 2026 ([warp markers in the app](warp-in-app.md) is
+its reference, with its decisions); item 6 is Next item 1.
 
 ## What
 

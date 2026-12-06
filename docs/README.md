@@ -34,6 +34,7 @@ Built:
 | [tempo follow](features/tempo-follow.md) | `daw tempo follow`: the tempo lane written from a song played live, so its bars are the session's |
 | [warp markers](features/warp-markers.md) | An audio clip's `warp`, its file's seconds pinned to its beats, kept through edits, and `daw audio warp` |
 | [tempo in the app](features/tempo-in-app.md) | The master's Tempo lane edited by hand, the tempo field setting the step at the playhead, Follow This Clip, and audio clips drawn through the steps |
+| [warp markers in the app](features/warp-in-app.md) | The clip panel's warp editor: markers dragged, slid, added and removed on the waveform, Warp to Beats and Unwarp, and a warped clip drawn through its markers |
 | [effects](features/effects.md) | Insert effects on tracks, returns and the master, sidechain compression, the limiter, delay, reverb, and sends to returns |
 | [automation](features/automation.md) | Lanes for levels, pans, sends and effect parameters |
 | [perception](features/perception.md) | `daw listen` and `daw compare` |
@@ -100,14 +101,14 @@ Proposed, in the order of Next in the backlog:
 | [effects dragged onto a track and along a chain](features/effect-drags.md) | Built |
 | [a group's color for its tracks](features/group-colors.md) | Built |
 | [selected rows' height dragged together](features/selected-rows-height.md) | Built |
-| [tempo changes and warp markers](features/tempo-and-warp.md) | Its first three items and the tempo in the app built; the rest Next 1–3 |
+| [tempo changes and warp markers](features/tempo-and-warp.md) | Items 1–5 built; ramps and meter changes Next 1 |
 | [folders as a tree in the browser](features/browser-folders.md) | Built |
 | [what makes the person wait](features/performance.md) | Built |
 | [colors for tracks and clips](features/colors.md) | Built |
 | [a track's height dragged](features/track-height.md) | Built |
 | [names with spaces](features/display-names.md) | Built |
 | [the Drum Rack, and patterns gone](features/drum-rack.md) | Built |
-| [reverse-engineering a song](features/reverse-engineer.md) | Items 1–6 built; the rest Next 4 |
+| [reverse-engineering a song](features/reverse-engineer.md) | Items 1–6 built; the rest Next 2 |
 | [the agent panel](features/agent-panel.md) | Built |
 | [the agent panel's look](features/agent-panel-look.md) | Built |
 | [skills as slash commands](features/skill-commands.md) | Built |

@@ -589,6 +589,17 @@ pub struct AudioClipView {
     pub color: Option<String>,
     /// The color it is drawn in: its own, or its track's.
     pub shown_color: String,
+    /// Its warp markers in order, none when it is not warped: between two
+    /// it plays at the one speed that takes each second to its beat.
+    pub warp: Vec<WarpMarkerView>,
+}
+
+/// A warp marker of an audio clip: the second of its file that plays on a
+/// beat counted from the clip's `at`, before it when negative.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct WarpMarkerView {
+    pub beat: f64,
+    pub seconds: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1741,6 +1752,9 @@ pub fn arrangement(doc: &Doc, revision: u64, files: &Files, directory: &Path) ->
                             active: c.active,
                             color: c.color.clone(),
                             shown_color: c.color.clone().unwrap_or_else(|| p.track_color(i).to_string()),
+                            warp: c.warp_map().map_or_else(Vec::new, |w| {
+                                w.points().iter().map(|(b, s)| WarpMarkerView { beat: float(b.clone()), seconds: *s }).collect()
+                            }),
                         }
                     })
                     .collect(),

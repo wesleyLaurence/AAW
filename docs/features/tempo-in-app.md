@@ -2,7 +2,8 @@
 
 Status: implemented; the tempo half of item 5 of [tempo changes and warp
 markers](tempo-and-warp.md#5-both-in-the-app), which the person asked for on
-November 26, 2026 (D206). Warp markers in the app are still to come.
+November 26, 2026 (D206). Its warp half is
+[warp markers in the app](warp-in-app.md).
 
 ## What
 
@@ -118,5 +119,3 @@ nowhere in the timeline, so nothing of theirs drifts.
   room either side, which grows after each edit; a tempo far outside it is
   typed into the field.
 - Fades and leads in milliseconds are drawn at the song's opening tempo.
-- Warp markers in the app are a later item of
-  [tempo and warp](tempo-and-warp.md#5-both-in-the-app).

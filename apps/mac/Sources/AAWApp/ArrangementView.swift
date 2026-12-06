@@ -1740,12 +1740,16 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         let colors = ContextMenu.colors(palette: Self.palette, chosen: model.selectedClipColors, none: "Track Color") {
             ContextMenu.ClipAction.color($0)
         }
-        // The tempo follows one audio clip at a time.
+        // The tempo follows one audio clip at a time, and one is warped at a time.
         var follow: Bool?
-        if case .audio = hit.hit, model.selectedClips.count == 1 { follow = !model.followingTempo }
+        var warped = false
+        if case .audio(let audio) = hit.hit, model.selectedClips.count == 1 {
+            follow = !model.runningDaw
+            warped = !audio.warp.isEmpty
+        }
         let items = ContextMenu.clip(editor: editor, canSplit: model.canSplit, canJoin: model.canJoin,
                                      activates: model.clipsActivation == true, many: model.selectedClips.count > 1, colors: colors,
-                                     follow: follow)
+                                     follow: follow, warped: warped)
         return menu(of: items, #selector(clipMenuAction(_:))) { ClipChoice(action: $0) }
     }
 
@@ -1858,6 +1862,8 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         case .loop: model.toggleLoop()
         case .delete: model.deleteSelection()
         case .followTempo: if let clip = model.selectedClips.first { model.followTempo(clip: clip) }
+        case .warpToBeats: if let clip = model.selectedClips.first { model.warpToBeats(clip: clip) }
+        case .unwarp: if let clip = model.selectedClips.first { model.edit(.audioWarpClear(clip: clip)) }
         }
     }
 
@@ -3170,12 +3176,17 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         let visible = CGRect(x: TimelineLayout.headerWidth, y: body.minY, width: bounds.width - TimelineLayout.headerWidth, height: body.height)
         let perBeat = audio.secondsPerBeat
 
-        // Where the file plays along the beats from a beat on, through the
-        // tempo's steps for a clip at its own speed.
+        // Where the file plays along the beats of a repetition from `from`
+        // on, `into` beats into the clip's loop: through the tempo's steps
+        // for a clip at its own speed, through its markers for a warped one.
         let map = model.arrangement.tempoMap
-        let clipBeat = anchor + audio.sourceStartSeconds / max(perBeat, 1e-9)
-        let time = { (beat: Double, seconds: Double) in
-            ClipTime(map: map, beat: beat, seconds: seconds, secondsPerBeat: perBeat, clipBeat: clipBeat, follows: audio.sourceBpm != nil)
+        let warp = WarpMap(audio)
+        // The song's beat of the clip's own beat, where it is dragged to.
+        let clipBeat = anchor + (warp == nil ? audio.sourceStartSeconds / max(perBeat, 1e-9) : audio.at - audioLayout(audio).fileStart)
+        let time = { (from: Double, into: Double) -> ClipTime in
+            if let warp { return ClipTime(warp: warp, origin: from - (start - clipBeat) - into) }
+            return ClipTime(map: map, beat: from, seconds: (start - anchor + into) * perBeat, secondsPerBeat: perBeat,
+                            clipBeat: clipBeat, follows: audio.sourceBpm != nil)
         }
 
         // The file from where the clip starts in it, at the clip's level; a
@@ -3187,7 +3198,7 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
             for (from, to) in zip(edges, edges.dropFirst()) {
                 // The first repetition plays the file from as far into the loop as the clip starts.
                 let into = from == start ? clip.loopOffset : 0
-                for piece in time(from, (start - anchor + into) * perBeat).pieces(from: from, to: to) {
+                for piece in time(from, into).pieces(from: from, to: to) {
                     let part = CGRect(x: layout.x(piece.from), y: body.minY, width: layout.x(piece.to) - layout.x(piece.from), height: body.height)
                     guard part.width > 0 else { continue }
                     let framesPerBeat = piece.secondsPerBeat * wave.framesPerSecond
@@ -3208,7 +3219,7 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
         // A looped clip's are drawn across its first repetition.
         if let file = model.file(audio.file), file.beats.count > 1, perBeat > 0 {
             // The first repetition's, which plays the file from as far into the loop as the clip starts.
-            let first = time(start, (start - anchor + clip.loopOffset) * perBeat)
+            let first = time(start, clip.loopOffset)
             let seconds = { (x: CGFloat) in first.seconds(atBeat: self.layout.beat(atX: x)) }
             let last = clip.loop.map { layout.x(start + min($0 - clip.loopOffset, length)) } ?? body.maxX
             let (from, to) = (seconds(max(body.minX, visible.minX)), seconds(min(last, visible.maxX)))
@@ -3237,6 +3248,26 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
                 context.setFillColor(Theme.gray(1, 0.85 * alpha).cgColor)
                 context.fill(bars)
             }
+        }
+
+        // A warped clip's markers: a small mark at the top of the waveform
+        // where each is, across its first repetition.
+        if let warp, body.height >= 16 {
+            let origin = clipBeat - clip.loopOffset
+            let last = clip.loop.map { start + min($0 - clip.loopOffset, length) } ?? start + length
+            let marks = NSBezierPath()
+            for marker in warp.markers {
+                let beat = origin + marker.beat
+                guard beat >= start - 1e-9, beat <= last + 1e-9 else { continue }
+                let x = layout.x(beat).rounded() + 0.5
+                guard x >= visible.minX - 4, x <= visible.maxX + 4 else { continue }
+                marks.move(to: CGPoint(x: x - 3, y: body.minY))
+                marks.line(to: CGPoint(x: x + 3, y: body.minY))
+                marks.line(to: CGPoint(x: x, y: body.minY + 4))
+                marks.close()
+            }
+            Theme.waveform.withAlphaComponent(0.9 * alpha).setFill()
+            marks.fill()
         }
 
         // The fades: what each takes away is shaded, under the curve it plays.

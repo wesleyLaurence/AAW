@@ -10,7 +10,7 @@ use crate::tree::Node;
 use aaw_model::value::Value;
 use aaw_model::warp::Warp;
 use num_rational::BigRational;
-use num_traits::{Signed, Zero};
+use num_traits::{Signed, ToPrimitive, Zero};
 use serde_json::{json, Value as Json};
 
 type Result<T> = std::result::Result<T, String>;
@@ -80,9 +80,16 @@ impl Edit<'_> {
         let mut points: Vec<(BigRational, f64)> = match &span.warp {
             Some(w) => w.points().to_vec(),
             None if markers.is_some() => Vec::new(),
-            // What the clip plays now, at its start and its end.
+            // What the clip plays now, at its start and its end, the end to
+            // a thousandth of a beat: the second is the one playing there.
             None => {
-                let end = span.end_beat().map(|e| e - &span.at).filter(|e| e.is_positive()).unwrap_or_else(|| BigRational::from_integer(4.into()));
+                let end = span
+                    .end_beat()
+                    .map(|e| e - &span.at)
+                    .filter(|e| e.is_positive())
+                    .map(|e| aaw_model::beat::float_fraction((e.to_f64().unwrap_or(0.0) * 1000.0).round() / 1000.0))
+                    .filter(|e| e.is_positive())
+                    .unwrap_or_else(|| BigRational::from_integer(4.into()));
                 vec![(BigRational::zero(), span.start), (end.clone(), span.source(&(&span.at + &end)))]
             }
         };

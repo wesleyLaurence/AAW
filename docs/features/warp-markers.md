@@ -1,8 +1,8 @@
 # Warp markers — implemented 2026-12-05
 
 Status: implemented; item 4 of [tempo changes and warp markers](tempo-and-warp.md#4-warp-markers).
-Dragging markers in the app is the next item,
-[both in the app](tempo-and-warp.md#5-both-in-the-app).
+The markers are drawn and dragged in the app as
+[warp markers in the app](warp-in-app.md) says.
 
 ## What
 
@@ -99,9 +99,10 @@ adds `by`, `from_bar`, `starts_at_seconds`, the clip's `odd_bars` counted
 from 1 at N, and the beat map's file and analyzer.
 
 The rest are the host's `audio.warp`. A clip without markers is first given
-the two its playing implies, at its start and at its end (or four beats on
-when its file's length is not known), its `source_bpm` in them and gone, so a
-marker added at the second playing there changes nothing it plays. `--add`
+the two its playing implies, at its start and at its end, on the thousandth
+of a beat nearest (or four beats on when its file's length is not known),
+its `source_bpm` in them and gone, so a marker added at the second playing
+there changes nothing it plays. `--add`
 refuses a beat with a marker, `--move` and `--remove` name the beats there
 are, a warp left with fewer than two markers is refused in favour of
 `--clear`, and `--clear` leaves the clip at its own speed from the same
@@ -181,6 +182,5 @@ places the notes of a warped clip on the song's beats through them, and
 
 ## Limits
 
-- The app draws a warped clip's waveform at the speed it starts at, and its
-  markers are not yet drawn or dragged
-  ([both in the app](tempo-and-warp.md#5-both-in-the-app)).
+- What the app does not show of a warp is in
+  [warp markers in the app](warp-in-app.md#limits).

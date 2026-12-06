@@ -56,6 +56,8 @@ enum Theme {
     static let section = rgb(0x4c525d)
     /// A marker's flag in the ruler and its line down the lanes.
     static let marker = rgb(0xe6d25c)
+    /// A warp marker of an audio clip, in the clip panel's editor.
+    static let warpMarker = rgb(0xf2c443)
     /// The text in a marker's flag.
     static let markerText = gray(0.1)
     /// An automation lane's line and points, and the mark of what has one.

@@ -193,6 +193,15 @@ fn a_clip_without_markers_is_given_its_own_playing_first() {
     let beats: Vec<i64> = warped["warp"].as_array().unwrap().iter().map(|m| m["beat"].as_i64().unwrap()).collect();
     assert_eq!(beats, vec![0, 8, 20]);
     same_clicks(&clicks(&s, dir.path()), &before);
+    // At a tempo its seconds do not divide into, the end is pinned on a
+    // thousandth of a beat, at the second playing there, and still plays the same.
+    edit(&mut s, json!({"op": "audio.warp", "clip": c, "clear": true})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "tracks.song.audio.0.source_bpm", "value": 117})).unwrap();
+    let before = clicks(&s, dir.path());
+    edit(&mut s, json!({"op": "audio.warp", "clip": c, "add": {"beat": 8}})).unwrap();
+    let end = clip(&s, 0)["warp"][2]["beat"].clone();
+    assert!(end.as_f64().is_some_and(|b| (b * 1000.0 - (b * 1000.0).round()).abs() < 1e-6), "{end}");
+    same_clicks(&clicks(&s, dir.path()), &before);
     // A repitched transpose would move its beats.
     edit(&mut s, json!({"op": "audio.warp", "clip": c, "clear": true})).unwrap();
     edit(&mut s, json!({"op": "set", "path": "tracks.song.audio.0.transpose", "value": 2})).unwrap();
