@@ -45,6 +45,16 @@ public enum ContextMenu {
         /// Tempo ▸ Follow This Clip: the song's tempo lane written from an
         /// audio clip's beats, as `daw tempo follow` writes it.
         case followTempo
+        /// Warp ▸ Warp to Beats: an audio clip's markers written from its
+        /// file's beats, as `daw audio warp --to-beats` writes them; and
+        /// Unwarp, which takes them away.
+        case warpToBeats, unwarp
+    }
+
+    /// What an item of the warp editor's menu does: to the warp marker that
+    /// was clicked, at the place clicked in the clear, or to the clip.
+    public enum WarpAction: Equatable {
+        case add, delete, warpToBeats, unwarp
     }
 
     /// What an item of an effect's menu does, to the effect that was clicked
@@ -222,10 +232,13 @@ public enum ContextMenu {
     /// selected, `activates` whether 0 would activate the selection, every
     /// clip of it being deactivated, rather than deactivate it, and `many`
     /// whether more than one clip is selected. Color is the `colors`
-    /// submenu, when given. Tempo ▸ Follow This Clip is offered for one
-    /// audio clip, `follow` saying whether it can be chosen now.
+    /// submenu, when given. Tempo ▸ Follow This Clip and Warp ▸ are offered
+    /// for one audio clip, `follow` saying whether `daw` can be run now and
+    /// `warped` whether the clip has markers: the tempo does not follow a
+    /// warped clip, and only a warped one is unwarped.
     public static func clip(editor: String, canSplit: Bool, canJoin: Bool, activates: Bool = false,
-                            many: Bool = false, colors: [Item<ClipAction>]? = nil, follow: Bool? = nil) -> [Item<ClipAction>] {
+                            many: Bool = false, colors: [Item<ClipAction>]? = nil, follow: Bool? = nil,
+                            warped: Bool = false) -> [Item<ClipAction>] {
         var items: [Item<ClipAction>] = [
             Item(title: "Edit \(editor)", action: .edit),
             .separator,
@@ -245,10 +258,31 @@ public enum ContextMenu {
         }
         if let follow {
             items.append(Item(title: "Tempo", action: .followTempo, children: [
-                Item(title: "Follow This Clip", action: .followTempo, enabled: follow),
+                Item(title: "Follow This Clip", action: .followTempo, enabled: follow && !warped),
+            ]))
+            items.append(Item(title: "Warp", action: .warpToBeats, children: [
+                Item(title: "Warp to Beats", action: .warpToBeats, enabled: follow),
+                Item(title: "Unwarp", action: .unwarp, enabled: warped),
             ]))
         }
         items.append(Item(title: "Delete", action: .delete, key: "\u{8}", command: false))
+        return items
+    }
+
+    /// The warp editor's menu. On a marker: Delete, while it is not one of
+    /// the last two (`canDelete`); in the clear: Add Warp Marker Here. Then
+    /// Warp to Beats, while `daw` can be run (`free`), and Unwarp while the
+    /// clip has markers.
+    public static func warp(onMarker: Bool, canDelete: Bool, warped: Bool, free: Bool) -> [Item<WarpAction>] {
+        var items: [Item<WarpAction>] = []
+        if onMarker {
+            items.append(Item(title: "Delete Warp Marker", action: .delete, enabled: canDelete, key: "\u{8}", command: false))
+        } else {
+            items.append(Item(title: "Add Warp Marker Here", action: .add))
+        }
+        items.append(.separator)
+        items.append(Item(title: "Warp to Beats", action: .warpToBeats, enabled: free))
+        items.append(Item(title: "Unwarp", action: .unwarp, enabled: warped))
         return items
     }
 

@@ -48,7 +48,7 @@ struct DetailView: View {
                 if let chain = model.deviceChain { DeviceView(model: model, chain: chain) }
             case .clip:
                 if let context = model.audioContext {
-                    AudioClipInfo(context: context, tempo: model.arrangement.tempo)
+                    AudioClipEditor(model: model, context: context)
                 } else if let context = model.noteContext {
                     NotePane(model: model, context: context, color: Theme.swatch(context.clip.shownColor),
                              playing: model.transport.playing, selected: model.selectedNotes, grid: model.noteGrid,
@@ -205,53 +205,48 @@ private struct AudioClipHeader: View {
     }
 }
 
-/// What an audio clip plays, in words: the part of its file, and the file's
-/// beat map when it has one.
-private struct AudioClipInfo: View {
-    let context: AudioContext
-    let tempo: Double
-
+/// What an audio clip plays, in words: the part of its file, the file's
+/// beat map when it has one, and its warp markers. A line over the warp
+/// editor, and the whole as its help.
+enum AudioClipInfo {
     /// Seconds as minutes and seconds to a hundredth, as `daw` takes them.
     static func time(_ seconds: Double) -> String {
         let s = max(0, seconds)
         return String(format: "%d:%05.2f", Int(s / 60), s.truncatingRemainder(dividingBy: 60))
     }
 
-    private var lines: [String] {
+    static func caption(_ context: AudioContext, tempo: Double) -> (line: String, whole: String) {
         let clip = context.clip
-        var lines = ["Plays \(Self.time(clip.sourceStartSeconds)) to \(Self.time(clip.sourceEndSeconds)) of its file, from beat \(ValueScale.plain(clip.at))."]
+        var line = ["Plays \(time(clip.sourceStartSeconds))–\(time(clip.sourceEndSeconds))"]
+        var whole = ["Plays \(time(clip.sourceStartSeconds)) to \(time(clip.sourceEndSeconds)) of its file, from beat \(ValueScale.plain(clip.at))."]
         if clip.leadBeats > 0 {
             let ms = (AudioClipLayout.ms(beats: clip.leadBeats, tempo: tempo) * 10).rounded() / 10
-            lines.append("Its lead starts it \(ValueScale.plain(ms)) ms before that beat, with the file as much earlier; the clip is drawn from there.")
+            whole.append("Its lead starts it \(ValueScale.plain(ms)) ms before that beat, with the file as much earlier; the clip is drawn from there.")
         }
-        guard let file = context.file else {
-            return lines + ["Its file cannot be read."]
-        }
-        lines.append("The file is \(Self.time(file.seconds)) long.")
-        if let bpm = file.bpm {
-            lines.append("Its beat map has \(file.beats.count) beats at \(String(format: "%.2f", bpm)) BPM; the ticks under the waveform are its beats.")
-            if clip.sourceBpm == nil, abs(bpm - tempo) > 0.005 {
-                lines.append("The song is at \(ValueScale.plain(tempo)) BPM, so the file's beats leave the grid. Set the song's tempo to the file's, or give the clip its tempo to follow the song's.")
+        if let file = context.file {
+            line[0] += " of \(time(file.seconds))"
+            whole.append("The file is \(time(file.seconds)) long.")
+            if let bpm = file.bpm {
+                line.append("beat map \(String(format: "%.2f", bpm)) BPM")
+                whole.append("Its beat map has \(file.beats.count) beats at \(String(format: "%.2f", bpm)) BPM; the ticks under the waveform are its beats.")
+                if clip.warp.isEmpty, clip.sourceBpm == nil, abs(bpm - tempo) > 0.005 {
+                    line.append("its beats leave the grid")
+                    whole.append("The song is at \(ValueScale.plain(tempo)) BPM, so the file's beats leave the grid. Warp to Beats pins them to it; or give the clip its tempo to follow the song's.")
+                }
+            } else {
+                line.append("no beat map")
+                whole.append("It has no beat map: Warp to Beats measures one, as `daw samples beats` does.")
             }
         } else {
-            lines.append("It has no beat map: `daw samples beats` measures one, and its beats then show under the waveform.")
+            whole.append("Its file cannot be read.")
         }
-        return lines
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(lines, id: \.self) { line in
-                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Drag the clip to move it, an edge to trim it and a corner's handle to fade it. ⌘E splits it at the start position.")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
+        if !clip.warp.isEmpty {
+            line.append("\(clip.warp.count) warp markers")
+            whole.append("It is warped by \(clip.warp.count) markers. Drag one along the grid to move it with its audio, or with Shift to slide the audio under it; double-click to add one, or to remove one.")
+        } else {
+            whole.append("Double-click the waveform to add a warp marker, on a beat of the file's map when one is near.")
         }
-        .frame(maxWidth: 460, alignment: .leading)
-        .padding(12)
+        return (line.joined(separator: " · "), whole.joined(separator: " "))
     }
 }
 

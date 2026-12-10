@@ -3,7 +3,7 @@
 //! No audio device is opened.
 
 use aaw_engine::wav::float_wav_bytes;
-use aaw_ffi::view::{Delta, EffectView, FieldKind, FieldValue, FieldView, LaneView, Part, SendView, Touch};
+use aaw_ffi::view::{AudioClipView, Delta, EffectView, FieldKind, FieldValue, FieldView, LaneView, Part, SendView, Touch};
 use aaw_ffi::{Edit, HistoryStep, Row, Song, SongObserver, TransportView, Update, Waveforms, Who};
 use aaw_host::client::{self, Request};
 use aaw_host::command::Origin;
@@ -1530,6 +1530,76 @@ fn audio_clips_move_trim_fade_and_split_as_they_are_dragged() {
     song.edit(Edit::ClipsMove { clips: vec![copy[0]], by: 4.0, rows: 0 }, None).unwrap();
     assert_eq!(update(&seen).change.label, "Move audio clip song to beat 12 on drums");
     let _ = (drums, perc);
+    song.close();
+}
+
+#[test]
+fn warp_markers_are_added_dragged_slid_removed_and_cleared() {
+    let (dir, path, song, seen) = open_audio();
+    transport(&seen);
+    with_song_file(dir.path(), &path, &seen);
+    // Seconds 1 to 5 on beat 4: eight beats at 120 BPM, unwarped.
+    let u = audio_add(&path, &seen, json!({"track": "drums", "at": 4, "source_start_seconds": 1, "source_end_seconds": 5}));
+    let clip = u.arrangement.tracks[0].audio[0].key;
+    assert!(u.arrangement.tracks[0].audio[0].warp.is_empty());
+    let audio = |u: &Update| u.arrangement.tracks[0].audio[0].clone();
+    let pins = |c: &AudioClipView| c.warp.iter().map(|m| (m.beat, m.seconds)).collect::<Vec<_>>();
+
+    // A marker added where the clip plays: it is first given its start and
+    // its end, and plays as it did.
+    song.edit(Edit::AudioWarpAdd { clip, beat: 2.0, seconds: None }, None).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, "Add a warp marker to tracks.drums.audio.0 at beat 2");
+    let c = audio(&u);
+    assert_eq!(pins(&c), [(0.0, 1.0), (2.0, 2.0), (8.0, 5.0)]);
+    assert_eq!((c.length_beats, c.source_start_seconds), (8.0, 1.0));
+
+    // A second pinned where a beat of its file is: a third of a beat off.
+    song.edit(Edit::AudioWarpAdd { clip, beat: 4.333, seconds: Some(3.1665) }, None).unwrap();
+    assert_eq!(pins(&audio(&update(&seen))), [(0.0, 1.0), (2.0, 2.0), (4.333, 3.1665), (8.0, 5.0)]);
+
+    // Dragged to beat 4, its second with it: one step for the drag's sends.
+    let gesture = Some("drag-1".to_string());
+    song.edit(Edit::AudioWarpMove { clip, index: 2, beat: Some(4.2), seconds: None }, gesture.clone()).unwrap();
+    update(&seen);
+    song.edit(Edit::AudioWarpMove { clip, index: 2, beat: Some(4.0), seconds: None }, gesture.clone()).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, "Move a warp marker of audio clip song");
+    assert_eq!(pins(&audio(&u)), [(0.0, 1.0), (2.0, 2.0), (4.0, 3.1665), (8.0, 5.0)]);
+    let markers = agent(&path, json!({"op": "get", "path": "tracks.drums.audio.0.warp"}));
+    assert_eq!((&markers[2]["beat"], &markers[2]["seconds"]), (&json!(4), &json!(3.1665)), "the beat written exactly: {markers}");
+
+    // Shift-dragged, the audio slides under it: another second at beat 4.
+    song.edit(Edit::AudioWarpMove { clip, index: 2, beat: None, seconds: Some(3.0) }, None).unwrap();
+    assert_eq!(pins(&audio(&update(&seen))), [(0.0, 1.0), (2.0, 2.0), (4.0, 3.0), (8.0, 5.0)]);
+    // Past a neighbor is refused, and nothing moved is nothing sent.
+    assert!(song.edit(Edit::AudioWarpMove { clip, index: 2, beat: Some(9.0), seconds: None }, None).is_err());
+    assert!(song.edit(Edit::AudioWarpMove { clip, index: 2, beat: Some(4.0), seconds: None }, None).unwrap().is_empty());
+
+    // The first marker moved later pins its second there: the clip's start
+    // plays earlier in the file, and one before the file is refused.
+    song.edit(Edit::AudioWarpMove { clip, index: 0, beat: Some(1.0), seconds: None }, None).unwrap();
+    let c = audio(&update(&seen));
+    assert_eq!(c.warp[0].beat, 1.0);
+    assert!(c.source_start_seconds < 1.0, "{c:?}");
+    song.undo().unwrap();
+    update(&seen);
+    assert!(song.edit(Edit::AudioWarpMove { clip, index: 0, beat: Some(1.9), seconds: None }, None).is_err());
+
+    // Removed by its place in order, down to two, and cleared.
+    song.edit(Edit::AudioWarpRemove { clip, index: 1 }, None).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, "Remove the warp marker of tracks.drums.audio.0 at beat 2");
+    assert_eq!(pins(&audio(&u)), [(0.0, 1.0), (4.0, 3.0), (8.0, 5.0)]);
+    song.edit(Edit::AudioWarpRemove { clip, index: 1 }, None).unwrap();
+    update(&seen);
+    assert!(song.edit(Edit::AudioWarpRemove { clip, index: 0 }, None).is_err(), "two stay");
+    assert!(song.edit(Edit::AudioWarpRemove { clip, index: 5 }, None).is_err());
+    song.edit(Edit::AudioWarpClear { clip }, None).unwrap();
+    let c = audio(&update(&seen));
+    assert!(c.warp.is_empty());
+    assert_eq!((c.source_start_seconds, c.length_beats), (1.0, 8.0));
+    assert!(song.edit(Edit::AudioWarpMove { clip, index: 0, beat: Some(1.0), seconds: None }, None).is_err());
     song.close();
 }
 

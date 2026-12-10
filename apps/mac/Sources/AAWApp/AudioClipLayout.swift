@@ -68,10 +68,12 @@ public struct AudioClipLayout: Equatable {
         let perBeat = clip.secondsPerBeat > 0 ? clip.secondsPerBeat : 1
         let lead = max(0, clip.leadBeats)
         let length = lead + clip.lengthBeats + clip.tailBeats
-        let fileStart = clip.at - clip.sourceStartSeconds / perBeat
+        // A warped clip's file starts and ends where its markers put them.
+        let warp = WarpMap(clip)
+        let fileStart = warp.map { clip.at + $0.beat(atSeconds: 0) } ?? clip.at - clip.sourceStartSeconds / perBeat
         self.init(
             start: clip.at - lead, end: clip.at + clip.lengthBeats + clip.tailBeats, lead: lead, fileStart: fileStart,
-            fileEnd: seconds.map { fileStart + $0 / perBeat },
+            fileEnd: seconds.map { seconds in warp.map { clip.at + $0.beat(atSeconds: seconds) } ?? fileStart + seconds / perBeat },
             fadeIn: min(Self.beats(ms: clip.fadeInMs, tempo: tempo), length),
             fadeOut: min(Self.beats(ms: clip.fadeOutMs, tempo: tempo), length)
         )

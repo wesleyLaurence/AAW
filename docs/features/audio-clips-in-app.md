@@ -106,8 +106,10 @@ tab is named Audio Clip then.
 | Pitch | `transpose`, as two bars: whole semitones, and cents from −50 to 50 ([clip-pitch.md](clip-pitch.md)) |
 | Mode | `stretch`: Repitch, Stretch, or Stretch voice, which keeps a voice's formants |
 
-Beside them, in words: the part of the file the clip plays, the file's length,
-and the beat map's tempo when there is one.
+Beside them, a line says the part of the file the clip plays, the file's
+length and the beat map's tempo when there is one, over the warp editor: the
+file's waveform along the song's bars, where the clip's warp markers are
+dragged, added and removed ([warp markers in the app](warp-in-app.md)).
 
 ## How it is built
 

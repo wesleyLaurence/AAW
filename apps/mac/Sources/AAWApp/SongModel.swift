@@ -270,6 +270,9 @@ public final class SongModel {
     private(set) var detailClip: UInt64?
     /// The selected notes of the note clip the detail panel shows.
     private(set) var selectedNotes: Set<UInt64> = []
+    /// The warp marker selected in the clip panel's editor: its clip, and
+    /// its place among the clip's markers in order.
+    var selectedWarpMarker: (clip: UInt64, index: Int)?
     /// The steps the piano roll draws, adds and moves notes on, in beats as
     /// the song writes them.
     var noteGrid = "1/4"
@@ -398,6 +401,8 @@ public final class SongModel {
     /// Called when waveforms arrive, for the arrangement to draw audio clips'
     /// files with them.
     @ObservationIgnored var onWaveforms: (() -> Void)?
+    /// The same, for the clip panel's warp editor.
+    @ObservationIgnored var onClipWaveforms: (() -> Void)?
     /// Asks the arrangement to draw so many frames of scrolling and zooming
     /// and say how long each took.
     @ObservationIgnored var onMeasure: ((Int, @escaping @MainActor (DrawTimes) -> Void) -> Void)?
@@ -606,6 +611,7 @@ public final class SongModel {
             if update.revision == 0 { waveformDelay.open = delay } else { waveformDelay.change = delay }
         }
         onWaveforms?()
+        onClipWaveforms?()
     }
 
     /// The waveform of a file an audio clip plays, once the host has sent it.
@@ -798,6 +804,7 @@ public final class SongModel {
     /// clip's notes.
     func select(clips: Set<UInt64>, focus: UInt64? = nil) {
         setSelection(clips: clips, row: nil)
+        selectedWarpMarker = nil
         if let clip = focus ?? (clips.count == 1 ? clips.first : nil), clips.contains(clip) {
             if detailClip != clip {
                 detailClip = clip
@@ -1256,7 +1263,7 @@ public final class SongModel {
     }
 
     public var canDelete: Bool {
-        selectedMarker != nil || effectInHand || !selectedNotes.isEmpty || !selectedClips.isEmpty || !selectedPoints.isEmpty || timeSelection != nil
+        warpMarkerInHand != nil || selectedMarker != nil || effectInHand || !selectedNotes.isEmpty || !selectedClips.isEmpty || !selectedPoints.isEmpty || timeSelection != nil
             || (selectedRow != nil && selectedRow != .master)
     }
 
@@ -1266,11 +1273,22 @@ public final class SongModel {
         !selectedNotes.isEmpty && detail == .clip && showsDetail
     }
 
-    /// Removes the selected marker, the selected effect, the selected notes
-    /// of the clip being edited, or else the selected clips,
-    /// automation points, track or return.
+    /// The warp marker Delete removes: the one selected, while the clip
+    /// panel shows its clip with more than two markers.
+    var warpMarkerInHand: (clip: UInt64, index: Int)? {
+        guard let marker = selectedWarpMarker, detail == .clip, showsDetail, let clip = audioContext?.clip,
+              clip.key == marker.clip, clip.warp.indices.contains(marker.index) else { return nil }
+        return marker
+    }
+
+    /// Removes the selected warp marker, the selected marker, the selected
+    /// effect, the selected notes of the clip being edited, or else the
+    /// selected clips, automation points, track or return.
     public func deleteSelection() {
-        if let (track, pad) = drumPadInHand, detail == .devices, showsDetail, deviceChain?.track?.key == track {
+        if let marker = warpMarkerInHand {
+            selectedWarpMarker = nil
+            edit(.audioWarpRemove(clip: marker.clip, index: UInt32(marker.index)))
+        } else if let (track, pad) = drumPadInHand, detail == .devices, showsDetail, deviceChain?.track?.key == track {
             drumPadInHand = nil
             edit(.drumPadRemove(track: track, pad: pad))
         } else if let marker = selectedMarker {
@@ -2125,8 +2143,9 @@ public final class SongModel {
         exportOutcome = nil
     }
 
-    /// Whether `daw tempo follow` is measuring a clip's beats.
-    public private(set) var followingTempo = false
+    /// Whether `daw` is measuring a clip's beats, for Follow This Clip or
+    /// Warp to Beats: one runs at a time.
+    public private(set) var runningDaw = false
 
     /// Tempo ▸ Follow This Clip: the bundle's `daw tempo follow` on an audio
     /// clip, off the main thread, which measures its file's beats and writes
@@ -2134,13 +2153,28 @@ public final class SongModel {
     /// one undo step; the lane is shown when it is done. Why it wrote
     /// nothing is said as a refusal.
     func followTempo(clip key: UInt64) {
-        guard !followingTempo else { return }
-        followingTempo = true
-        DawProcess.run(Exporter.daw, ["tempo", "follow", url.path, "@\(key)"]) { [weak self] outcome in
+        runDaw(["tempo", "follow", url.path, "@\(key)"]) { $0.showAutomation() }
+    }
+
+    /// Warp to Beats: the bundle's `daw audio warp --to-beats` on an audio
+    /// clip, which measures its file's beats and pins each downbeat to a
+    /// bar of the clip through the host, in one undo step; the clip panel
+    /// then shows its markers.
+    func warpToBeats(clip key: UInt64) {
+        runDaw(["audio", "warp", url.path, "@\(key)", "--to-beats"]) { model in
+            model.detailClip = key
+            model.detail = .clip
+        }
+    }
+
+    private func runDaw(_ arguments: [String], done: @escaping @MainActor (SongModel) -> Void) {
+        guard !runningDaw else { return }
+        runningDaw = true
+        DawProcess.run(Exporter.daw, arguments) { [weak self] outcome in
             guard let self else { return }
-            self.followingTempo = false
+            self.runningDaw = false
             switch outcome {
-            case .done: self.showAutomation()
+            case .done: done(self)
             case .failed(let reason): self.refuse(reason)
             case .cancelled: break
             }

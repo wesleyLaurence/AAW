@@ -368,6 +368,19 @@ pub enum Edit {
     /// `stretch` or `transpose`. An absent `source_bpm` has the clip play at
     /// its file's own tempo.
     AudioSet { clip: u64, field: String, value: FieldValue },
+    /// Moves an audio clip's warp marker, the `index`th in order: to
+    /// another beat of the clip, its second with it, as a drag of the
+    /// marker does; or pins another second to its beat, as a Shift-drag
+    /// slides the audio under it. Each between its neighbors'.
+    AudioWarpMove { clip: u64, index: u32, beat: Option<f64>, seconds: Option<f64> },
+    /// Adds a warp marker at a beat of the clip, pinning `seconds` of its
+    /// file there, or the second playing there now. A clip without markers
+    /// is given the two its playing implies first.
+    AudioWarpAdd { clip: u64, beat: f64, seconds: Option<f64> },
+    /// Removes an audio clip's `index`th warp marker; two stay at least.
+    AudioWarpRemove { clip: u64, index: u32 },
+    /// Unwarps an audio clip: it plays at its own speed from the same second.
+    AudioWarpClear { clip: u64 },
     /// Adds an empty track at `index` among the tracks, under a free name: a
     /// MIDI track of note clips with no instrument when `midi`, in `group`
     /// when one is given.
@@ -2064,6 +2077,43 @@ pub fn commands(doc: &Doc, edit: &Edit, files: &Files, directory: &Path) -> Resu
             }
             Ok(vec![command])
         }
+        Edit::AudioWarpMove { clip: key, index, beat: to, seconds } => {
+            let tree = doc.tree();
+            let audio = placed(&tree, *key)?.audio.ok_or("That is not an audio clip")?;
+            let warp = audio.warp_map().ok_or_else(|| format!("Audio clip {} has no warp markers", audio.sample))?;
+            let i = *index as usize;
+            let mut points = warp.points().to_vec();
+            if i >= points.len() {
+                return Err(format!("Audio clip {} has {} warp markers", audio.sample, points.len()));
+            }
+            if let Some(to) = to {
+                points[i].0 = aaw_model::beat::float_fraction((to * 1000.0).round() / 1000.0);
+            }
+            if let Some(seconds) = seconds {
+                points[i].1 = *seconds;
+            }
+            if (to.is_none() || points[i].0 == warp.points()[i].0) && (seconds.is_none() || points[i].1 == warp.points()[i].1) {
+                return Ok(Vec::new());
+            }
+            let markers: Vec<Json> = points.iter().map(|(b, s)| json!({"beat": beat(b), "seconds": number(*s)})).collect();
+            let command = json!({"op": "audio.warp", "clip": clip(key), "markers": markers});
+            Ok(batch(vec![command], format!("Move a warp marker of audio clip {}", audio.sample)))
+        }
+        Edit::AudioWarpAdd { clip: key, beat: at, seconds } => {
+            let mut add = json!({"beat": beat(&aaw_model::beat::float_fraction((at * 1000.0).round() / 1000.0))});
+            if let Some(seconds) = seconds {
+                add["seconds"] = number(*seconds);
+            }
+            Ok(vec![json!({"op": "audio.warp", "clip": clip(key), "add": add})])
+        }
+        Edit::AudioWarpRemove { clip: key, index } => {
+            let tree = doc.tree();
+            let audio = placed(&tree, *key)?.audio.ok_or("That is not an audio clip")?;
+            let warp = audio.warp_map().ok_or_else(|| format!("Audio clip {} has no warp markers", audio.sample))?;
+            let (at, _) = warp.points().get(*index as usize).ok_or_else(|| format!("Audio clip {} has {} warp markers", audio.sample, warp.points().len()))?;
+            Ok(vec![json!({"op": "audio.warp", "clip": clip(key), "remove": beat(at)})])
+        }
+        Edit::AudioWarpClear { clip: key } => Ok(vec![json!({"op": "audio.warp", "clip": clip(key), "clear": true})]),
         Edit::TrackAdd { index, midi, group } => {
             let mut op = json!({
                 "op": "track.add", "id": free_name(project, if *midi { "midi" } else { "track" }),
