@@ -240,6 +240,11 @@ final class AgentPanelTests: XCTestCase {
             "ask touch x",
         ])
         XCTAssertTrue(agent.working)
+        // The live line says the model's description of the command, and
+        // goes while a card waits for the person.
+        guard case .tool(_, _, _, _, _, _, let step)? = agent.entries.dropFirst(2).first else { return XCTFail("\(agent.entries)") }
+        XCTAssertEqual(step, AgentActivity.Step(kind: .reading, label: "Status"))
+        XCTAssertNil(agent.activity)
 
         // The stand-in was started in the project's folder, under the
         // thread's ID, with the workspace attached, and given the message
@@ -329,8 +334,8 @@ final class AgentPanelTests: XCTestCase {
     }
 
     /// A message of blocks streams into one entry, and three `daw`
-    /// commands in a row, each allowed by the panel, fold into one row.
-    func testBlocksStreamAndToolsFold() throws {
+    /// commands in a row, each allowed by the panel, are no rows of their own.
+    func testBlocksStreamAndToolsAreNoRows() throws {
         let song = try workspaceAndProject()
         let model = try SongModel(url: song)
         defer { model.close() }
@@ -351,11 +356,9 @@ final class AgentPanelTests: XCTestCase {
             "tool Bash daw check . → ok b3",
             "agent: Done.",
         ])
-        let rows = AgentPanel.fold(agent.entries)
-        XCTAssertEqual(rows.count, 4)
-        guard case .tools(let tools) = rows[2] else { return XCTFail("\(rows[2])") }
-        XCTAssertEqual(tools.count, 3)
-        XCTAssertEqual(rows[2].id, tools[0].id)
+        // The tools are no rows of their own, and the line has gone.
+        XCTAssertEqual(AgentPanel.shown(agent.entries).map(\.description), ["you: blocks", "agent: " + text, "agent: Done."])
+        XCTAssertNil(agent.activity)
     }
 
     /// The handshake's commands are listed under `/` before the first
@@ -1035,14 +1038,24 @@ final class AgentPanelTests: XCTestCase {
         XCTAssertEqual(agent.draft, "move the hats off the beat")
     }
 
-    func testToolsFoldOnlyInRuns() {
+    /// The live line: nothing while idle, while words stream or while a
+    /// card waits; the latest tool's step after a tool, kept after it
+    /// returns; Thinking before any tool and after words end.
+    func testActivityLineFollowsTheTurn() {
         typealias E = AgentPanel.Entry
-        let tool = { (id: Int) in E.tool(id: id, use: "", name: "Bash", summary: "ls", result: nil, failed: false) }
-        XCTAssertEqual(AgentPanel.fold([.person(id: 1, text: "a"), tool(2), .agent(id: 3, text: "b"), tool(4), tool(5), .note(id: 6, text: "c"), tool(7), tool(8)]), [
-            .entry(.person(id: 1, text: "a")), .entry(tool(2)), .entry(.agent(id: 3, text: "b")), .tools([tool(4), tool(5)]),
-            .entry(.note(id: 6, text: "c")), .tools([tool(7), tool(8)]),
-        ])
-        XCTAssertEqual(AgentPanel.fold([]), [])
+        let render = AgentActivity.Step(kind: .rendering, label: "Rendering the drop")
+        let tool = E.tool(id: 2, use: "u", name: "Bash", summary: "daw render .", result: nil, failed: false, step: render)
+        let done = E.tool(id: 2, use: "u", name: "Bash", summary: "daw render .", result: "ok", failed: true, step: render)
+        let activity = { (entries: [E], working: Bool, streaming: Bool) in AgentPanel.activity(entries, working: working, streaming: streaming) }
+        XCTAssertNil(activity([.person(id: 1, text: "a")], false, false))
+        XCTAssertEqual(activity([.person(id: 1, text: "a")], true, false), AgentActivity.thinking)
+        XCTAssertEqual(activity([.person(id: 1, text: "a"), tool], true, false), render)
+        XCTAssertEqual(activity([.person(id: 1, text: "a"), done], true, false), render)
+        XCTAssertNil(activity([.person(id: 1, text: "a"), tool, .agent(id: 3, text: "b")], true, true))
+        XCTAssertEqual(activity([.person(id: 1, text: "a"), tool, .agent(id: 3, text: "b")], true, false), AgentActivity.thinking)
+        XCTAssertNil(activity([.person(id: 1, text: "a"), .approval(id: 3, request: "r", summary: "touch x", allowed: nil)], true, false))
+        XCTAssertEqual(activity([.person(id: 1, text: "a"), .approval(id: 3, request: "r", summary: "touch x", allowed: true)], true, false), AgentActivity.thinking)
+        XCTAssertEqual(AgentPanel.shown([.person(id: 1, text: "a"), tool, .agent(id: 3, text: "b"), done]), [.person(id: 1, text: "a"), .agent(id: 3, text: "b")])
     }
 
     /// A thread renamed and deleted from the panel: the list is saved with
@@ -1316,7 +1329,7 @@ extension AgentPanel.Entry {
         switch self {
         case .person(_, let text, let attachments): "you: \(text)" + (attachments.isEmpty ? "" : " + " + attachments.map(\.name).joined(separator: ", "))
         case .agent(_, let text): "agent: \(text)"
-        case .tool(_, _, let name, let summary, let result, let failed):
+        case .tool(_, _, let name, let summary, let result, let failed, _):
             "tool \(name) \(summary)" + (result.map { failed ? " ✗ \($0)" : " → \($0)" } ?? "")
         case .approval(_, _, let summary, let allowed):
             "\(allowed == nil ? "ask" : allowed == true ? "allowed" : "refused") \(summary)"

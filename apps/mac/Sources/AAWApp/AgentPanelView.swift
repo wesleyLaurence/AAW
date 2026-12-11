@@ -5,12 +5,13 @@ import UniformTypeIdentifiers
 
 /// The agent panel: the conversation's title and the project's threads at
 /// the top, the conversation shown as it streams, the person's words in a
-/// bubble and the agent's in blocks, the tools it runs folded into a row,
-/// each request waiting for the person, and the field at the foot.
+/// bubble and the agent's in blocks, what it is doing on one live line
+/// while it works, each request waiting for the person, and the field at
+/// the foot.
 struct AgentPanelView: View {
     let model: SongModel
 
-    /// The conversation at 13 points, the tools and notes at 11, at the
+    /// The conversation at 13 points, the notes at 11, at the
     /// usual size; `AgentText` draws them at the size chosen.
     static let textSize: CGFloat = 13
     static let smallSize: CGFloat = 11
@@ -44,7 +45,7 @@ struct AgentPanelView: View {
                         Spacer(minLength: 0)
                     }
                 } else {
-                    Conversation(agent: agent)
+                    Conversation(agent: agent, tempo: model.arrangement.tempo)
                 }
                 // The skills over the conversation's foot while `/` is
                 // typed, or the song's things while `@` is, just above
@@ -191,7 +192,6 @@ private struct Header: View {
                 .accessibilityLabel("Conversation")
             Spacer(minLength: 0)
             if agent.working {
-                ProgressView().controlSize(.mini)
                 Button {
                     agent.stop()
                 } label: {
@@ -313,6 +313,8 @@ private struct ThreadsList: View {
 /// at the bottom and stops once they scroll up, with a pill to go back.
 private struct Conversation: View {
     let agent: AgentPanel
+    /// The song's tempo, which the live line's light keeps.
+    let tempo: Double
     @State private var following = true
     /// When the view last scrolled by itself, so that the jump is not read
     /// as the person scrolling up.
@@ -329,8 +331,11 @@ private struct Conversation: View {
                 // Lazy: a long conversation's rows are laid out as they
                 // scroll into view, not all of them on every change.
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(AgentPanel.fold(agent.entries)) { row in
-                        RowView(agent: agent, row: row, streaming: agent.streamingID).equatable()
+                    ForEach(AgentPanel.shown(agent.entries)) { entry in
+                        RowView(agent: agent, entry: entry, streaming: agent.streamingID).equatable()
+                    }
+                    if let step = agent.activity {
+                        ActivityLine(step: step, tempo: tempo)
                     }
                     Color.clear.frame(height: 1).id(Self.bottom)
                 }
@@ -345,6 +350,11 @@ private struct Conversation: View {
                 Color.clear.onChange(of: g.size.height, initial: true) { _, height in viewport = height }
             })
             .onChange(of: agent.entries) {
+                guard following else { return }
+                autoScrolled = Date()
+                proxy.scrollTo(Self.bottom, anchor: .bottom)
+            }
+            .onChange(of: agent.activity == nil) {
                 guard following else { return }
                 autoScrolled = Date()
                 proxy.scrollTo(Self.bottom, anchor: .bottom)
@@ -391,40 +401,35 @@ private struct Conversation: View {
 /// One row of the conversation.
 private struct RowView: View, Equatable {
     let agent: AgentPanel
-    let row: AgentPanel.Row
+    let entry: AgentPanel.Entry
     let streaming: Int?
 
-    nonisolated static func == (a: RowView, b: RowView) -> Bool { a.row == b.row && a.streaming == b.streaming }
+    nonisolated static func == (a: RowView, b: RowView) -> Bool { a.entry == b.entry && a.streaming == b.streaming }
 
     var body: some View {
-        switch row {
-        case .tools(let tools):
-            ToolsRow(tools: tools)
-        case .entry(let entry):
-            switch entry {
-            case .person(_, let text, let attachments):
-                PersonRow(text: text, attachments: attachments)
-            case .agent(let id, let text):
-                AgentRow(text: text, streaming: streaming == id)
-            case .tool:
-                ToolLine(entry: entry)
-                    .padding(.horizontal, 12)
-            case .approval(_, let request, let summary, let allowed):
-                ApprovalCard(agent: agent, request: request, summary: summary, allowed: allowed)
-            case .question(_, let request, let questions, let outcome):
-                QuestionCard(agent: agent, request: request, questions: questions, outcome: outcome)
-            case .plan(_, let request, let plan, let approved):
-                PlanCard(agent: agent, request: request, plan: plan, approved: approved)
-            case .note(_, let text):
-                Text(text)
-                    .font(AgentText.font(AgentPanelView.smallSize))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+        switch entry {
+        case .person(_, let text, let attachments):
+            PersonRow(text: text, attachments: attachments)
+        case .agent(let id, let text):
+            AgentRow(text: text, streaming: streaming == id)
+        case .tool:
+            // Said by the live line while it is the latest, never a row.
+            EmptyView()
+        case .approval(_, let request, let summary, let allowed):
+            ApprovalCard(agent: agent, request: request, summary: summary, allowed: allowed)
+        case .question(_, let request, let questions, let outcome):
+            QuestionCard(agent: agent, request: request, questions: questions, outcome: outcome)
+        case .plan(_, let request, let plan, let approved):
+            PlanCard(agent: agent, request: request, plan: plan, approved: approved)
+        case .note(_, let text):
+            Text(text)
+                .font(AgentText.font(AgentPanelView.smallSize))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }
@@ -747,100 +752,6 @@ private struct CodeBlock: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AgentPanelView.codeFill, in: RoundedRectangle(cornerRadius: 6))
-    }
-}
-
-/// Two or more tools in a row, folded into one line that opens.
-private struct ToolsRow: View {
-    let tools: [AgentPanel.Entry]
-    @State private var open = false
-
-    var body: some View {
-        let results = tools.compactMap { if case .tool(_, _, _, _, let result, _) = $0 { result } else { nil } }
-        let running = results.count < tools.count
-        let failed = tools.contains { if case .tool(_, _, _, _, _, true) = $0 { true } else { false } }
-        let commands = tools.allSatisfy { if case .tool(_, _, "Bash", _, _, _) = $0 { true } else { false } }
-        let last = tools.last.map { if case .tool(_, _, let name, let summary, _, _) = $0 { name == "Bash" ? summary : "\(name) \(summary)" } else { "" } } ?? ""
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                ToolMark(running: running, failed: failed)
-                Text(running ? "\(commands ? "Running" : "Using") \(tools.count) \(commands ? "commands" : "tools")" : "\(commands ? "Ran" : "Used") \(tools.count) \(commands ? "commands" : "tools")")
-                    .font(AgentText.font(AgentPanelView.smallSize))
-                    .foregroundStyle(.secondary)
-                if !open {
-                    Text(last)
-                        .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: open ? "chevron.down" : "chevron.right")
-                    .font(AgentText.font(9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { open.toggle() }
-            .help(open ? "Hide the tools" : "Show each tool")
-            if open {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(tools) { tool in
-                        ToolLine(entry: tool)
-                    }
-                }
-                .padding(.leading, 16)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tools")
-    }
-}
-
-private struct ToolMark: View {
-    let running: Bool
-    let failed: Bool
-
-    var body: some View {
-        Image(systemName: failed ? "xmark.circle" : running ? "circle.dotted" : "checkmark.circle")
-            .font(AgentText.font(10))
-            .foregroundStyle(failed ? Color.red : Color.secondary)
-    }
-}
-
-/// One tool: gray while it runs, a tick or a cross after, and a click shows
-/// what it returned.
-private struct ToolLine: View {
-    let entry: AgentPanel.Entry
-    @State private var expanded = false
-
-    var body: some View {
-        if case .tool(_, _, let name, let summary, let result, let failed) = entry {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    ToolMark(running: result == nil, failed: failed)
-                    Text(name == "Bash" ? summary : "\(name) \(summary)")
-                        .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(expanded ? nil : 2)
-                        .textSelection(.enabled)
-                    Spacer(minLength: 0)
-                }
-                if expanded, let result, !result.isEmpty {
-                    Text(result.count > 4000 ? String(result.prefix(4000)) + "…" : result)
-                        .font(AgentText.font(10, design: .monospaced))
-                        .foregroundStyle(failed ? Color.red.opacity(0.9) : Color.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 16)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { expanded.toggle() }
-            .help(result == nil ? "Running" : "Click to show or hide what it returned")
-        }
     }
 }
 

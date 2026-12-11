@@ -15,8 +15,9 @@ final class AgentPanel {
         /// The person's words, and what went with them.
         case person(id: Int, text: String, attachments: [AgentAttachment] = [])
         case agent(id: Int, text: String)
-        /// A tool the agent used: what it was given, and what came back.
-        case tool(id: Int, use: String, name: String, summary: String, result: String?, failed: Bool)
+        /// A tool the agent used: what it was given, what came back, and
+        /// the step the live line says while it is the latest.
+        case tool(id: Int, use: String, name: String, summary: String, result: String?, failed: Bool, step: AgentActivity.Step)
         /// A request the person answers: allowed, refused, or still waiting.
         case approval(id: Int, request: String, summary: String, allowed: Bool?)
         /// Questions the agent asks with choices, and where they stand.
@@ -30,7 +31,7 @@ final class AgentPanel {
 
         var id: Int {
             switch self {
-            case .person(let id, _, _), .agent(let id, _), .tool(let id, _, _, _, _, _), .approval(let id, _, _, _),
+            case .person(let id, _, _), .agent(let id, _), .tool(let id, _, _, _, _, _, _), .approval(let id, _, _, _),
                  .question(let id, _, _, _), .plan(let id, _, _, _), .note(let id, _): id
             }
         }
@@ -49,34 +50,27 @@ final class AgentPanel {
         }
     }
 
-    /// A row of the panel: an entry, or a run of tools folded into one.
-    enum Row: Identifiable, Equatable {
-        case entry(Entry)
-        /// Two or more tools in a row, with no words between them.
-        case tools([Entry])
-
-        var id: Int {
-            switch self {
-            case .entry(let entry): entry.id
-            case .tools(let entries): entries.first?.id ?? 0
-            }
-        }
+    /// The entries the conversation draws: all but the tools, which are
+    /// said only by the live line while they are the latest.
+    static func shown(_ entries: [Entry]) -> [Entry] {
+        entries.filter { !$0.isTool }
     }
 
-    /// The entries as rows: consecutive tools are one row, and one tool
-    /// stays one row.
-    static func fold(_ entries: [Entry]) -> [Row] {
-        var rows: [Row] = []
-        var run: [Entry] = []
-        func flush() {
-            if run.count == 1 { rows.append(.entry(run[0])) } else if run.count > 1 { rows.append(.tools(run)) }
-            run = []
+    /// What the live line at the conversation's foot says: nothing while
+    /// the agent is idle, while its words stream or while a card waits for
+    /// the person; the latest tool's step after a tool; Thinking before the
+    /// first and after words end.
+    var activity: AgentActivity.Step? {
+        Self.activity(entries, working: working, streaming: streamingID != nil)
+    }
+
+    static func activity(_ entries: [Entry], working: Bool, streaming: Bool) -> AgentActivity.Step? {
+        guard working, !streaming else { return nil }
+        switch entries.last {
+        case .tool(_, _, _, _, _, _, let step)?: return step
+        case .approval(_, _, _, nil)?, .plan(_, _, _, nil)?, .question(_, _, _, .waiting)?: return nil
+        default: return AgentActivity.thinking
         }
-        for entry in entries {
-            if entry.isTool { run.append(entry) } else { flush(); rows.append(.entry(entry)) }
-        }
-        flush()
-        return rows
     }
 
     /// Whether the person's Claude Code can be used.
@@ -396,7 +390,9 @@ final class AgentPanel {
             case .person(let text, let attached):
                 earlier.append(.person(id: next(), text: text, attachments: stamped(attached)))
             case .agent(let text): earlier.append(.agent(id: next(), text: text))
-            case .tool(let name, let summary): earlier.append(.tool(id: next(), use: "", name: name, summary: ClaudeTranscripts.shortened(summary, folder: folder), result: nil, failed: false))
+            case .tool(let name, let summary):
+                let step = AgentActivity.step(name: name, input: name == "Bash" ? ["command": summary] : [:])
+                earlier.append(.tool(id: next(), use: "", name: name, summary: ClaudeTranscripts.shortened(summary, folder: folder), result: nil, failed: false, step: step))
             case .question(let questions, let answers):
                 earlier.append(.question(id: next(), request: "", questions: questions, outcome: answers.map { .answered($0) } ?? .unanswered))
             case .plan(let plan, let approved):
@@ -1123,7 +1119,7 @@ final class AgentPanel {
                     guard let name = block["name"] as? String, !Self.asksThePerson.contains(name) else { continue }
                     let input = block["input"] as? [String: Any] ?? [:]
                     let use = block["id"] as? String ?? ""
-                    entries.append(.tool(id: next(), use: use, name: name, summary: ClaudeTranscripts.shortened(ClaudeTranscripts.toolSummary(name: name, input: input), folder: folder), result: nil, failed: false))
+                    entries.append(.tool(id: next(), use: use, name: name, summary: ClaudeTranscripts.shortened(ClaudeTranscripts.toolSummary(name: name, input: input), folder: folder), result: nil, failed: false, step: AgentActivity.step(name: name, input: input)))
                 default:
                     break
                 }
@@ -1141,9 +1137,9 @@ final class AgentPanel {
                     text = ""
                 }
                 let failed = block["is_error"] as? Bool ?? false
-                if let i = entries.lastIndex(where: { if case .tool(_, use, _, _, _, _) = $0 { true } else { false } }),
-                   case .tool(let id, _, let name, let summary, _, _) = entries[i] {
-                    entries[i] = .tool(id: id, use: use, name: name, summary: summary, result: text, failed: failed)
+                if let i = entries.lastIndex(where: { if case .tool(_, use, _, _, _, _, _) = $0 { true } else { false } }),
+                   case .tool(let id, _, let name, let summary, _, _, let step) = entries[i] {
+                    entries[i] = .tool(id: id, use: use, name: name, summary: summary, result: text, failed: failed, step: step)
                 }
             }
         case "control_response":
