@@ -64,7 +64,7 @@ struct Launch {
         private static let letters: [Character: UInt16] = [
             "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
             "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38,
-            "k": 40, "n": 45, "m": 46, ";": 41, "'": 39,
+            "k": 40, "n": 45, "m": 46, ";": 41, "'": 39, "=": 24, "-": 27,
             "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29,
         ]
         private static let named: [String: (String, UInt16)] = [
@@ -1090,6 +1090,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 final class SongWindow: NSWindow {
     var typing: ((NSEvent) -> Bool)?
     var keys: ((NSEvent) -> Bool)?
+    /// Each press of a mouse button in the window, before a view has it.
+    var clicked: ((NSEvent) -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if typing?(event) == true || keys?(event) == true { return true }
@@ -1098,6 +1100,7 @@ final class SongWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown || event.type == .keyUp, typing?(event) == true { return }
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { clicked?(event) }
         super.sendEvent(event)
     }
 }
@@ -1133,6 +1136,7 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         window.delegate = self
         window.typing = { [weak self] event in self?.typingKey(event) ?? false }
         window.keys = { [weak self] event in self?.windowKey(event) ?? false }
+        window.clicked = { [weak self] event in self?.click(event) }
         model.onClosed = { [weak self] in self?.close() }
         followTitle()
     }
@@ -1160,6 +1164,22 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         guard event.charactersIgnoringModifiers == "l" else { return false }
         model.toggleLoop()
         return true
+    }
+
+    /// A click gives ⌘+, ⌘− and ⌘0 to the agent panel when it lands in it,
+    /// and back to the timeline when it lands anywhere else.
+    func click(_ event: NSEvent) {
+        guard let content = window?.contentView else { return }
+        var point = content.convert(event.locationInWindow, from: nil)
+        if !content.isFlipped { point.y = content.bounds.height - point.y }
+        model.agent.hasKeys = model.showsAgent && model.agent.frame.contains(point)
+    }
+
+    /// Whether ⌘+, ⌘− and ⌘0 size the agent panel's text rather than zoom
+    /// the timeline: while the panel shows and has the keys, the last click
+    /// in the window in it or its field given them since.
+    var agentHasKeys: Bool {
+        model.showsAgent && model.agent.hasKeys
     }
 
     @available(*, unavailable)
@@ -1372,9 +1392,10 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     @objc func addMarker(_ sender: Any?) { model.addMarker() }
     @objc func addNamedMarker(_ sender: Any?) { model.addMarker(ask: true) }
     @objc func deleteAllMarkers(_ sender: Any?) { model.removeAllMarkers() }
-    @objc func zoomIn(_ sender: Any?) { model.zoom(.in) }
-    @objc func zoomOut(_ sender: Any?) { model.zoom(.out) }
-    @objc func zoomToFit(_ sender: Any?) { model.zoom(.fit) }
+    // While the agent panel has the keys, the three size its text.
+    @objc func zoomIn(_ sender: Any?) { agentHasKeys ? AgentText.shared.grow() : model.zoom(.in) }
+    @objc func zoomOut(_ sender: Any?) { agentHasKeys ? AgentText.shared.shrink() : model.zoom(.out) }
+    @objc func zoomToFit(_ sender: Any?) { agentHasKeys ? AgentText.shared.reset() : model.zoom(.fit) }
     @objc func toggleActivity(_ sender: Any?) { model.showsActivity.toggle() }
     @objc func toggleAutomation(_ sender: Any?) { model.toggleAutomation() }
     @objc func toggleAgent(_ sender: Any?) { model.showsAgent.toggle() }
@@ -1469,6 +1490,17 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             item.state = model.transport.loopRegion == nil ? .off : .on
         case #selector(toggleTypingKeyboard(_:)): item.state = model.typingKeyboard ? .on : .off
         case #selector(toggleActivity(_:)): item.state = model.showsActivity ? .on : .off
+        // Named for what they do where the keys are: the agent panel's
+        // text, or the timeline.
+        case #selector(zoomIn(_:)):
+            item.title = agentHasKeys ? "Bigger Text" : "Zoom In"
+            return !agentHasKeys || AgentText.shared.canGrow
+        case #selector(zoomOut(_:)):
+            item.title = agentHasKeys ? "Smaller Text" : "Zoom Out"
+            return !agentHasKeys || AgentText.shared.canShrink
+        case #selector(zoomToFit(_:)):
+            item.title = agentHasKeys ? "Default Text Size" : "Zoom to Fit"
+            return !agentHasKeys || AgentText.shared.size != AgentText.usual
         case #selector(toggleAutomation(_:)):
             item.state = model.showsAutomation ? .on : .off
             return !typing

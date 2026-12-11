@@ -123,6 +123,13 @@ final class AgentPanel {
     /// The skill chosen from the list, or typed out whole, a chip wherever
     /// its `/name` stands in the draft, while it does.
     private(set) var chip: AgentCommand?
+    /// Where the panel is in its window, top-left origin, as SwiftUI lays
+    /// it out, so that a click in the window can be told to be in it.
+    @ObservationIgnored var frame: CGRect = .zero
+    /// The panel has ⌘+, ⌘− and ⌘0 for its text: the person's last click in
+    /// the window was in it, or its field took the keys since. A click
+    /// elsewhere or Escape in the field gives them back to the timeline.
+    @ObservationIgnored var hasKeys = false
     /// What the person typed after `/`, while the list shows; nil when it
     /// does not.
     private(set) var commandQuery: String?

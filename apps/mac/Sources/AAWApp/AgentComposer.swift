@@ -59,7 +59,8 @@ final class ComposerTextView: NSTextView {
         }
     }
 
-    static let fontSize: CGFloat = 13
+    /// The field's text at the usual size; `AgentText` chooses the size.
+    static let fontSize: CGFloat = AgentText.usual
     static let mostLines = 8
     static let inset = NSSize(width: 4, height: 6)
     /// The chip's fill, and its text.
@@ -102,7 +103,7 @@ final class ComposerTextView: NSTextView {
 
     /// The text view in a scroll view, over a layout manager of its own,
     /// whose used rect gives the height.
-    static func make() -> (scroll: NSScrollView, text: ComposerTextView) {
+    static func make(size: CGFloat = fontSize) -> (scroll: NSScrollView, text: ComposerTextView) {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -118,7 +119,7 @@ final class ComposerTextView: NSTextView {
         text.minSize = .zero
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.isRichText = false
-        text.font = .systemFont(ofSize: fontSize)
+        text.font = .systemFont(ofSize: size)
         text.textColor = Theme.text
         text.insertionPointColor = Theme.text
         text.drawsBackground = false
@@ -132,6 +133,15 @@ final class ComposerTextView: NSTextView {
         text.textContainer?.widthTracksTextView = true
         text.autoresizingMask = [.width]
         return (scroll, text)
+    }
+
+    /// Called when the field takes the keys.
+    var onFocused: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { onFocused?() }
+        return took
     }
 
     override func keyDown(with event: NSEvent) {
@@ -162,6 +172,15 @@ final class ComposerTextView: NSTextView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        reportHeight()
+    }
+
+    /// Draws the text at a size in points, as when the person makes the
+    /// panel's text bigger, and grows the field to fit it.
+    func size(_ points: CGFloat) {
+        guard font?.pointSize != points else { return }
+        font = .systemFont(ofSize: points)
+        needsDisplay = true
         reportHeight()
     }
 
@@ -311,16 +330,20 @@ final class ComposerTextView: NSTextView {
 struct ComposerField: NSViewRepresentable {
     let agent: AgentPanel
     let model: SongModel
+    /// The text's size in points, as `AgentText` has it.
+    var textSize: CGFloat = ComposerTextView.fontSize
     @Binding var height: CGFloat
 
     func makeNSView(context: Context) -> NSScrollView {
-        let (scroll, text) = ComposerTextView.make()
+        let (scroll, text) = ComposerTextView.make(size: textSize)
         text.onSend = { [weak agent] in agent?.send() }
+        text.onFocused = { [weak agent] in agent?.hasKeys = true }
         text.onEscape = { [weak agent, weak text, weak model] in
             // While the person speaks, Escape takes the spoken words out;
             // while a sound records, it drops the sound.
             if agent?.cancelListening() == true { return }
             if agent?.cancelRecording() == true { return }
+            agent?.hasKeys = false
             text?.window?.makeFirstResponder(nil)
             model?.onFocus?()
         }
@@ -356,6 +379,7 @@ struct ComposerField: NSViewRepresentable {
     }
 
     private func apply(to text: ComposerTextView, _ coordinator: Coordinator) {
+        text.size(textSize)
         text.hint = agent.chip?.hint ?? ""
         text.chip = agent.chip?.name
         var caret: Int?

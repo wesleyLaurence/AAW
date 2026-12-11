@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 struct AgentPanelView: View {
     let model: SongModel
 
-    /// The conversation at 13 points, the tools and notes at 11.
+    /// The conversation at 13 points, the tools and notes at 11, at the
+    /// usual size; `AgentText` draws them at the size chosen.
     static let textSize: CGFloat = 13
     static let smallSize: CGFloat = 11
     /// The fill of a code block, and of a command on a card.
@@ -35,7 +36,7 @@ struct AgentPanelView: View {
                     VStack(spacing: 0) {
                         if let refusal = refusal(agent) {
                             Text(refusal)
-                                .font(.system(size: Self.textSize))
+                                .font(AgentText.font(Self.textSize))
                                 .foregroundStyle(.secondary)
                                 .padding(14)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -63,7 +64,7 @@ struct AgentPanelView: View {
                 Divider()
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(trouble).font(.system(size: Self.smallSize)).foregroundStyle(.secondary)
+                    Text(trouble).font(AgentText.font(Self.smallSize)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
@@ -74,6 +75,10 @@ struct AgentPanelView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: Theme.gray(0.14)))
+        // Where the panel is, so the window can tell a click in it.
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.frame(in: .global), initial: true) { _, frame in agent.frame = frame }
+        })
         // A drag from the Finder, the browser or elsewhere let go anywhere
         // over the panel goes with the next message.
         .onDrop(of: Self.dropTypes, isTargeted: $dropping) { providers in
@@ -85,7 +90,7 @@ struct AgentPanelView: View {
                     RoundedRectangle(cornerRadius: 8).fill(Who.user.color.opacity(0.1))
                     RoundedRectangle(cornerRadius: 8).stroke(Who.user.color, lineWidth: 2)
                     Text("Add to the message")
-                        .font(.system(size: Self.textSize, weight: .semibold))
+                        .font(AgentText.font(Self.textSize, weight: .semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(Color(nsColor: Theme.header), in: RoundedRectangle(cornerRadius: 6))
@@ -356,7 +361,7 @@ private struct Conversation: View {
                         withAnimation { proxy.scrollTo(Self.bottom, anchor: .bottom) }
                     } label: {
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(AgentText.font(12, weight: .semibold))
                             .frame(width: 28, height: 28)
                             .background(Color(nsColor: Theme.header), in: Circle())
                             .overlay(Circle().stroke(Color.white.opacity(0.12)))
@@ -412,7 +417,7 @@ private struct RowView: View, Equatable {
                 PlanCard(agent: agent, request: request, plan: plan, approved: approved)
             case .note(_, let text):
                 Text(text)
-                    .font(.system(size: AgentPanelView.smallSize))
+                    .font(AgentText.font(AgentPanelView.smallSize))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
@@ -463,7 +468,7 @@ private struct PersonRow: View {
 
     private func words(_ text: String, skill: NSRange? = nil) -> some View {
         Text(Self.styled(text, mentions: attachments.map(\.name), skill: skill))
-            .font(.system(size: AgentPanelView.textSize))
+            .font(AgentText.font(AgentPanelView.textSize))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -474,7 +479,7 @@ private struct PersonRow: View {
     static func styled(_ text: String, mentions names: [String], skill: NSRange? = nil) -> AttributedString {
         var out = AttributedString(text)
         if let skill, let r = Range(skill, in: out) {
-            out[r].font = .system(size: 12, design: .monospaced)
+            out[r].font = AgentText.font(12, design: .monospaced)
             out[r].foregroundColor = .white
             out[r].backgroundColor = Who.user.color
         }
@@ -516,25 +521,25 @@ private struct AttachmentChip: View {
                 Image(nsImage: picture.image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 18, height: 18)
+                    .frame(width: AgentText.points(18), height: AgentText.points(18))
                     .clipShape(RoundedRectangle(cornerRadius: 3))
             } else {
                 Image(systemName: attachment.kind.symbol)
-                    .font(.system(size: 10))
+                    .font(AgentText.font(10))
                     .foregroundStyle(.secondary)
-                    .frame(width: 14)
+                    .frame(width: AgentText.points(14))
             }
             Text(attachment.name)
-                .font(.system(size: AgentPanelView.smallSize))
+                .font(AgentText.font(AgentPanelView.smallSize))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 160)
+                .frame(maxWidth: AgentText.points(160))
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(AgentText.font(8, weight: .bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 14, height: 14)
+                        .frame(width: AgentText.points(14), height: AgentText.points(14))
                 }
                 .buttonStyle(.plain)
                 .help("Take it off the message")
@@ -551,18 +556,18 @@ private struct AttachmentChip: View {
         .help(attachment.path ?? attachment.detail)
         .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(attachment.name).font(.system(size: 12, weight: .semibold))
+                Text(attachment.name).font(AgentText.font(12, weight: .semibold))
                 if let path = attachment.path {
-                    Text(path).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(path).font(AgentText.font(11)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if let reference = attachment.reference {
-                    Text(reference).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(reference).font(AgentText.font(11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if !attachment.detail.isEmpty {
-                    Text(attachment.detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(attachment.detail).font(AgentText.font(11)).foregroundStyle(.secondary)
                 }
                 if attachment.missing {
-                    Text("This file is no longer there.").font(.system(size: 11)).foregroundStyle(.orange)
+                    Text("This file is no longer there.").font(AgentText.font(11)).foregroundStyle(.orange)
                 }
             }
             .padding(10)
@@ -617,7 +622,7 @@ private struct CommandChip: View {
 
     var body: some View {
         Text("/" + name)
-            .font(.system(size: 12, design: .monospaced))
+            .font(AgentText.font(12, design: .monospaced))
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
@@ -641,7 +646,7 @@ private struct AgentRow: View {
             if streaming {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(Who.agent.color)
-                    .frame(width: 2, height: 14)
+                    .frame(width: 2, height: AgentText.points(14))
                     .opacity(blink ? 0.2 : 1)
                     .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatForever()) { blink = true } }
             }
@@ -660,12 +665,12 @@ private struct BlockView: View {
         switch block {
         case .paragraph(let text):
             Text(AgentPanelView.inline(text))
-                .font(.system(size: AgentPanelView.textSize))
+                .font(AgentText.font(AgentPanelView.textSize))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
             Text(AgentPanelView.inline(text))
-                .font(.system(size: level == 1 ? 17 : level == 2 ? 15 : AgentPanelView.textSize, weight: .semibold))
+                .font(AgentText.font(level == 1 ? 17 : level == 2 ? 15 : AgentPanelView.textSize, weight: .semibold))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
@@ -674,11 +679,11 @@ private struct BlockView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(item.ordered ? "\(item.number)." : item.depth == 0 ? "•" : "◦")
-                            .font(.system(size: AgentPanelView.textSize))
+                            .font(AgentText.font(AgentPanelView.textSize))
                             .foregroundStyle(.secondary)
-                            .frame(minWidth: 14, alignment: .trailing)
+                            .frame(minWidth: AgentText.points(14), alignment: .trailing)
                         Text(AgentPanelView.inline(item.text))
-                            .font(.system(size: AgentPanelView.textSize))
+                            .font(AgentText.font(AgentPanelView.textSize))
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -691,7 +696,7 @@ private struct BlockView: View {
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 1).fill(Color.secondary.opacity(0.5)).frame(width: 2)
                 Text(AgentPanelView.inline(text))
-                    .font(.system(size: AgentPanelView.textSize))
+                    .font(AgentText.font(AgentPanelView.textSize))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -701,7 +706,7 @@ private struct BlockView: View {
         case .table(let text):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
-                    .font(.system(size: AgentPanelView.smallSize, design: .monospaced))
+                    .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize()
             }
@@ -718,7 +723,7 @@ private struct CodeBlock: View {
         ZStack(alignment: .topTrailing) {
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(AgentText.font(12, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize()
                     .padding(10)
@@ -731,9 +736,9 @@ private struct CodeBlock: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
             } label: {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 11))
+                    .font(AgentText.font(11))
                     .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
+                    .frame(width: AgentText.points(22), height: AgentText.points(22))
             }
             .buttonStyle(.plain)
             .padding(4)
@@ -760,18 +765,18 @@ private struct ToolsRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 ToolMark(running: running, failed: failed)
                 Text(running ? "\(commands ? "Running" : "Using") \(tools.count) \(commands ? "commands" : "tools")" : "\(commands ? "Ran" : "Used") \(tools.count) \(commands ? "commands" : "tools")")
-                    .font(.system(size: AgentPanelView.smallSize))
+                    .font(AgentText.font(AgentPanelView.smallSize))
                     .foregroundStyle(.secondary)
                 if !open {
                     Text(last)
-                        .font(.system(size: AgentPanelView.smallSize, design: .monospaced))
+                        .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: open ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(AgentText.font(9, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
@@ -799,7 +804,7 @@ private struct ToolMark: View {
 
     var body: some View {
         Image(systemName: failed ? "xmark.circle" : running ? "circle.dotted" : "checkmark.circle")
-            .font(.system(size: 10))
+            .font(AgentText.font(10))
             .foregroundStyle(failed ? Color.red : Color.secondary)
     }
 }
@@ -816,7 +821,7 @@ private struct ToolLine: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     ToolMark(running: result == nil, failed: failed)
                     Text(name == "Bash" ? summary : "\(name) \(summary)")
-                        .font(.system(size: AgentPanelView.smallSize, design: .monospaced))
+                        .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(expanded ? nil : 2)
                         .textSelection(.enabled)
@@ -824,7 +829,7 @@ private struct ToolLine: View {
                 }
                 if expanded, let result, !result.isEmpty {
                     Text(result.count > 4000 ? String(result.prefix(4000)) + "…" : result)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(AgentText.font(10, design: .monospaced))
                         .foregroundStyle(failed ? Color.red.opacity(0.9) : Color.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -850,10 +855,10 @@ private struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(allowed == nil ? "The agent asks to run this:" : allowed == true ? "Allowed:" : "Refused:")
-                .font(.system(size: 12, weight: .semibold))
+                .font(AgentText.font(12, weight: .semibold))
                 .foregroundStyle(allowed == nil ? Color.orange : Color.secondary)
             Text(summary)
-                .font(.system(size: 12, design: .monospaced))
+                .font(AgentText.font(12, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(8)
@@ -898,7 +903,7 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(waiting ? (questions.count == 1 ? "The agent asks:" : "The agent asks \(questions.count) questions:")
                  : outcome == .unanswered ? "Not answered:" : "Answered:")
-                .font(.system(size: 12, weight: .semibold))
+                .font(AgentText.font(12, weight: .semibold))
                 .foregroundStyle(waiting ? accent : Color.secondary)
             ForEach(Array(questions.enumerated()), id: \.offset) { i, question in
                 QuestionView(question: question, choice: choice(i), enabled: waiting) { choices = set(i, $0) }
@@ -958,18 +963,18 @@ private struct QuestionView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !question.header.isEmpty {
                 Text(question.header.uppercased())
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(AgentText.font(9, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color.white.opacity(0.08), in: Capsule())
             }
             Text(AgentPanelView.inline(question.question))
-                .font(.system(size: AgentPanelView.textSize, weight: .semibold))
+                .font(AgentText.font(AgentPanelView.textSize, weight: .semibold))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if question.multiSelect {
-                Text("Choose any").font(.system(size: AgentPanelView.smallSize)).foregroundStyle(.secondary)
+                Text("Choose any").font(AgentText.font(AgentPanelView.smallSize)).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(question.options, id: \.label) { option in
@@ -980,11 +985,11 @@ private struct QuestionView: View {
                         row(on: on) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(option.label)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(AgentText.font(12, weight: .medium))
                                     .foregroundStyle(enabled || on ? Color.primary : Color.secondary)
                                 if !option.description.isEmpty {
                                     Text(option.description)
-                                        .font(.system(size: AgentPanelView.smallSize))
+                                        .font(AgentText.font(AgentPanelView.smallSize))
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -1000,7 +1005,7 @@ private struct QuestionView: View {
             }
             if let preview = question.options.first(where: { choice.labels.contains($0.label) && $0.preview != nil })?.preview {
                 Text(preview)
-                    .font(.system(size: AgentPanelView.smallSize, design: .monospaced))
+                    .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(8)
@@ -1018,7 +1023,7 @@ private struct QuestionView: View {
             row(on: on) {
                 TextField("Other", text: $other)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(AgentText.font(12))
                     .onChange(of: other) { _, text in
                         change(question.choosingOther(text.isEmpty && !on ? nil : text, in: choice))
                     }
@@ -1029,7 +1034,7 @@ private struct QuestionView: View {
             .accessibilityLabel("Other")
         } else if let words = choice.other {
             row(on: true) {
-                Text(words).font(.system(size: 12, weight: .medium)).textSelection(.enabled)
+                Text(words).font(AgentText.font(12, weight: .medium)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1042,7 +1047,7 @@ private struct QuestionView: View {
         let mark = question.multiSelect ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle")
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: mark)
-                .font(.system(size: 12))
+                .font(AgentText.font(12))
                 .foregroundStyle(on ? accent : Color.secondary)
             content()
             Spacer(minLength: 0)
@@ -1067,7 +1072,7 @@ private struct PlanCard: View {
         let accent = Color(nsColor: Theme.insertion)
         VStack(alignment: .leading, spacing: 8) {
             Text(approved == nil ? "The agent proposes this plan:" : approved == true ? "Plan approved:" : "Plan not approved:")
-                .font(.system(size: 12, weight: .semibold))
+                .font(AgentText.font(12, weight: .semibold))
                 .foregroundStyle(approved == nil ? accent : Color.secondary)
             AgentRow(text: plan, streaming: false)
                 .padding(.vertical, 8)
@@ -1102,7 +1107,7 @@ private struct PlanCard: View {
 private struct Composer: View {
     let agent: AgentPanel
     let model: SongModel
-    @State private var height: CGFloat = ComposerTextView.fontSize + 4 + ComposerTextView.inset.height * 2
+    @State private var height: CGFloat = AgentText.shared.size + 4 + ComposerTextView.inset.height * 2
 
     var body: some View {
         let empty = agent.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && agent.attachments.isEmpty
@@ -1128,7 +1133,7 @@ private struct Composer: View {
                     Divider()
                     Button(agent.recording ? "Stop Recording" : "Record Audio") { agent.toggleRecording() }
                 } label: {
-                    Image(systemName: "plus.circle").font(.system(size: 17))
+                    Image(systemName: "plus.circle").font(AgentText.font(17))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -1136,7 +1141,7 @@ private struct Composer: View {
                 .frame(height: height)
                 .help("Attach a file or the selected clips to the message, or record a sound for it through the input chosen in Settings › Audio; a file dropped or pasted here attaches too")
                 .accessibilityLabel("Attach")
-                ComposerField(agent: agent, model: model, height: $height)
+                ComposerField(agent: agent, model: model, textSize: AgentText.shared.size, height: $height)
                     .frame(height: height)
                     .accessibilityLabel("Message to the agent")
                     .help("What to ask or change. Return sends; Shift-Return starts a new line.")
@@ -1145,7 +1150,7 @@ private struct Composer: View {
                     agent.send()
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 20))
+                        .font(AgentText.font(20))
                         .foregroundStyle(agent.working || empty ? Color.secondary : Who.user.color)
                 }
                 .buttonStyle(.borderless)
@@ -1192,14 +1197,14 @@ private struct RecordingStrip: View {
         HStack(spacing: 8) {
             Circle()
                 .fill(Color.red.opacity(0.55 + 0.45 * level))
-                .frame(width: 10, height: 10)
+                .frame(width: AgentText.points(10), height: AgentText.points(10))
                 .scaleEffect(1 + level * 0.4)
                 .animation(.easeOut(duration: 0.08), value: agent.recordingLevel)
-                .frame(width: 14, height: 14)
+                .frame(width: AgentText.points(14), height: AgentText.points(14))
             Text("Recording")
-                .font(.system(size: AgentPanelView.smallSize, weight: .semibold))
+                .font(AgentText.font(AgentPanelView.smallSize, weight: .semibold))
             Text(Self.clock(agent.recordingSeconds))
-                .font(.system(size: AgentPanelView.smallSize, design: .monospaced))
+                .font(AgentText.font(AgentPanelView.smallSize, design: .monospaced))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             Button("Stop") { agent.stopRecording() }
@@ -1209,7 +1214,7 @@ private struct RecordingStrip: View {
                 .help("Stop recording: the sound attaches to the message (Return)")
             Button { agent.cancelRecording() } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
+                    .font(AgentText.font(13))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
@@ -1244,15 +1249,15 @@ private struct MicrophoneButton: View {
                 if listening {
                     Circle()
                         .stroke(Who.user.color.opacity(0.5), lineWidth: 2)
-                        .frame(width: 20, height: 20)
+                        .frame(width: AgentText.points(20), height: AgentText.points(20))
                         .scaleEffect(1 + CGFloat(agent.inputLevel) * 0.6)
                         .animation(.easeOut(duration: 0.08), value: agent.inputLevel)
                 }
                 Image(systemName: listening ? "mic.fill" : "mic")
-                    .font(.system(size: 15))
+                    .font(AgentText.font(15))
                     .foregroundStyle(listening ? Who.user.color : trouble == nil ? Color.primary : Color.secondary)
             }
-            .frame(width: 24, height: 24)
+            .frame(width: AgentText.points(24), height: AgentText.points(24))
         }
         .buttonStyle(.borderless)
         .help(listening ? "Listening: click, Return or a pause stops; Escape takes the words out"
@@ -1328,8 +1333,9 @@ private struct PickList: View {
     let label: String
     let choose: (PickRow) -> Void
 
-    static let rowHeight: CGFloat = 38
-    static let headingHeight: CGFloat = 22
+    /// At the usual text size; drawn at the size chosen.
+    static var rowHeight: CGFloat { AgentText.points(38) }
+    static var headingHeight: CGFloat { AgentText.points(22) }
     static let mostRows = 12
 
     var body: some View {
@@ -1339,7 +1345,7 @@ private struct PickList: View {
         VStack(alignment: .leading, spacing: 0) {
             if rows.isEmpty {
                 Text(empty)
-                    .font(.system(size: AgentPanelView.smallSize))
+                    .font(AgentText.font(AgentPanelView.smallSize))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .frame(height: Self.rowHeight)
@@ -1349,7 +1355,7 @@ private struct PickList: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections, id: \.title) { section in
                                 Text(section.title)
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(AgentText.font(10, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 12)
                                     .frame(height: Self.headingHeight, alignment: .bottomLeading)
@@ -1384,20 +1390,20 @@ private struct PickList: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(row.lead)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(AgentText.font(12, design: .monospaced))
                     .foregroundStyle(selected ? Color.primary : Color(nsColor: Theme.text))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if !row.hint.isEmpty {
                     Text(row.hint)
-                        .font(.system(size: AgentPanelView.smallSize))
+                        .font(AgentText.font(AgentPanelView.smallSize))
                         .foregroundStyle(Color(nsColor: Theme.faintText))
                         .lineLimit(1)
                 }
             }
             if !row.description.isEmpty {
                 Text(row.description)
-                    .font(.system(size: AgentPanelView.smallSize))
+                    .font(AgentText.font(AgentPanelView.smallSize))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
