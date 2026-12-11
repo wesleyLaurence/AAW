@@ -30,7 +30,8 @@ view they build into, with their two controls already in it, gray.
 | Notes | A centered gray line, as "Stopped." reads in both apps |
 
 The conversation is at 13 points, the tools and the notes at 11, with 12
-points between rows; the window's other panels stay as they are.
+points between rows, at the usual text size, which the person changes
+(below, since December 10, 2026); the window's other panels stay as they are.
 
 **The block reader.** `MarkdownBlocks` in `MarkdownBlocks.swift` cuts a
 text into blocks by its lines: a fence of three or more backticks or tildes
@@ -95,6 +96,54 @@ arrangement 400, and the width is kept in the app's defaults between
 projects, as the detail panel's height is. The column is the agent panel
 and the activity panel both, whichever shows. 320 to start.
 
+## The text size — added December 10, 2026
+
+The person found the conversation too small to read, and ⌘+ zoomed the
+timeline. Now ⌘+ and ⌘− make the panel's text bigger and smaller, and ⌘0
+puts it back to 13 points, while the panel has the keys: the last click
+in the window was in the panel, or its field took the keys since. A click
+anywhere else in the window, Escape in the field, or the panel hidden
+gives the three back to the timeline, even where the field keeps its
+caret, as it does after a click on the empty device panel. View › Zoom In, Zoom Out and Zoom to
+Fit are named Bigger Text, Smaller Text and Default Text Size while the
+panel has them, and are dimmed at the ends: 10 to 24 points, by a point to
+16 and by two after. Settings › Agent chooses the size from the same list.
+The size is the app's, kept in its defaults as `agent.textSize`, so every
+song and window has it.
+
+`AgentText` in `AgentText.swift` holds it. Every size in the panel below
+its header is drawn at its usual points times the size over 13: the
+conversation, the cards, the lists of skills and mentions with their rows'
+heights, the chips and their thumbnails, the controls in the field's well,
+and the field, whose text view takes the size and grows to fit it. The
+header and the conversations' popover stay at the window's size, as the
+ruler beside them does. The window learns where the panel is from its
+layout and tells a click in it from one elsewhere as the click arrives,
+before a view has it, so a click on a selectable line of text counts too.
+
+### Decisions
+
+- **The keys follow the focus,** as Mail, Notes and Xcode send ⌘+ to the
+  text that has the keys, over ⌘+ sizing the whole window as Slack's does,
+  which would have grown the timeline too, or a second shortcut nobody
+  would know.
+- **The last click decides,** not the window's first responder: the
+  person reading the conversation has clicked it, not the field, and a
+  SwiftUI line of selectable text does not reliably take the first
+  responder; a click on a part of the window that takes no keys leaves the
+  field its focus, where the person still means the timeline.
+- **The menu says what the keys will do,** by its titles, so ⌘− in the
+  field never seems to zoom the wrong thing.
+- **Steps from a list,** not a free scale, so the menu, Settings and the
+  kept default agree and the ends are known.
+- **One scale over the usual sizes,** not a size for each kind of text, so
+  the panel keeps its proportions at every size.
+
+### Limits
+
+- The `+` at the field's left is a SwiftUI menu, whose symbol stays its
+  usual size.
+
 ## Scripted runs and tests
 
 `--ask` and `AAW_AGENT` are as they were. The stand-in the tests speak
@@ -127,6 +176,15 @@ stand-in in Claude Code's place; nothing by hand, and no real session:
   the accent color.
 - Nothing scrolled, so the pill was never seen; no popover was opened,
   since it is a window of its own; nothing was copied; no real session.
+- The text size (December 10, 2026), on the debug build with
+  `--ask blocks`: a click in the conversation and `--key cmd+=` three times
+  drew it at 16 points, the field too, beside a picture at 13; a click on
+  the timeline and `cmd+=` twice zoomed the timeline with the text kept at
+  16; a click in the field and `cmd+-` twice left 14 in the app's
+  defaults, and `cmd+0` then 13; `hi` typed in the field, a click on the
+  empty device panel and `cmd+=` twice zoomed the timeline with the caret
+  still in the field and the text kept; `--settings-pane agent` showed
+  Text Size at 14 pt.
 
 ## Limits
 
@@ -145,8 +203,8 @@ stand-in in Claude Code's place; nothing by hand, and no real session:
 
 1. **Bubbles for the person only, or both.** The person's only, as both
    apps have it; easy to change.
-2. **13 points.** A size up from the window's controls. The person reads
-   it and says.
+2. **13 points.** A size up from the window's controls. Answered on
+   December 10, 2026: too small for the person, who now chooses the size.
 3. **Tool results open by default.** Folded; a setting if wanted.
 4. **Delete,** which Claude Code's own record keeps. Whether Delete should
    say so, or also move the record's file to the Trash.

@@ -5,7 +5,8 @@ import SwiftUI
 /// The Settings window, AAW › Settings… (⌘,), with a pane for each thing
 /// set, chosen in its toolbar as in every Mac app's: Audio, with the output
 /// and input device, the song's sample rate, the bit depth of exported files
-/// and the output buffer, each a menu of what the Mac offers; ElevenLabs,
+/// and the output buffer, each a menu of what the Mac offers; Agent, with
+/// the size of the agent panel's text; ElevenLabs,
 /// with the key the Generate tab and `daw generate` use and the agent's
 /// budget. A choice is kept across launches and reaches every open song at
 /// once. The window opens on the pane shown last.
@@ -17,11 +18,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     enum Pane: String, CaseIterable {
         case audio = "Audio"
+        case agent = "Agent"
         case elevenLabs = "ElevenLabs"
 
         var symbol: String {
             switch self {
             case .audio: "speaker.wave.2"
+            case .agent: "text.bubble"
             case .elevenLabs: "waveform.badge.plus"
             }
         }
@@ -36,6 +39,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         for pane in Pane.allCases {
             let view: AnyView = switch pane {
             case .audio: AnyView(AudioSettingsTab(preferences: .shared, frontSong: frontSong))
+            case .agent: AnyView(AgentSettingsTab(text: .shared))
             case .elevenLabs: AnyView(ElevenLabsSettingsTab(account: .shared))
             }
             let content = NSHostingController(rootView: view.frame(width: Self.size.width, height: Self.size.height))
@@ -182,6 +186,29 @@ struct AudioSettingsTab: View {
 /// Keychain and which is never shown again; the plan it is on; and the
 /// agent's daily budget. What is shown is `daw keys status`, asked each time
 /// the pane appears.
+/// The Agent tab: the size of the agent panel's text, which ⌘+ and ⌘−
+/// step while the panel has the keys.
+struct AgentSettingsTab: View {
+    @Bindable var text: AgentText
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Text Size:", selection: $text.size) {
+                    ForEach(AgentText.sizes, id: \.self) { size in
+                        Text(AgentText.name(size)).tag(size)
+                    }
+                }
+                Text("The conversation, its cards and the field in the agent panel, in every song. With the panel clicked or its field being typed in, ⌘+ and ⌘− make the text bigger and smaller and ⌘0 puts it back; elsewhere they zoom the timeline.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 struct ElevenLabsSettingsTab: View {
     @Bindable var account: ElevenLabsAccount
     @State private var key = ""
