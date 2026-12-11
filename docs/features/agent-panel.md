@@ -133,8 +133,8 @@ shows (D133).
 | `+` and the clock at the panel's top | A new conversation; a popover of the project's conversations, most recent first, each with when it was last used, Rename and Delete in its menu |
 | The field at the foot | Grows to eight lines. Return sends; Shift-Return starts a new line; Escape gives the keys back. `/` first lists the skills, and the one chosen is a chip ([skill commands](skill-commands.md)); `@` lists the song's things, and each `@name` is a chip that goes with the message by its reference ([`@` mentions](agent-mentions.md)). Send is gray while there is nothing to send or the agent works; the microphone listens and puts the words in the field ([speaking to the agent](voice-input.md)) |
 | A drop on the panel, ⌘V in the field, `+` | Attaches a file, an image or the selected clips to the next message, as chips above the field ([files and clips in the conversation](agent-attachments.md)) |
-| Stop, beside the spinner | Interrupts the turn; the agent says where it stopped |
-| A tool's row | Gray while it runs, a tick when it returned, a cross when it failed; a click shows or hides what it returned. Two or more in a row are one line, "Ran 3 commands", that a click opens |
+| Stop | Interrupts the turn; the agent says where it stopped |
+| The live line | While the agent works and no words stream, one line at the conversation's foot says what it is doing, "Listening to the drop", with a small moving picture and light crossing the words; it goes when the next words come, and tools are never rows of their own since December 11, 2026 ([the agent at work](agent-activity.md)) |
 | The "↓" pill | Shown once the person scrolls up from the end; the panel stops following the stream until they are back at the bottom, or press it |
 | Allow, Refuse | Answer a request; the card then says which, and the agent goes on |
 | `--ask TEXT` on the command line | Shows the panel and sends the text as a message, a skill when it starts with `/name`; the picture waits for the turn to end, up to ten minutes, or until a request waits for a person |

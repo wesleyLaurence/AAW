@@ -25,11 +25,11 @@ view they build into, with their two controls already in it, gray.
 |---|---|
 | The person's | A bubble: the text on a rounded fill in the person's color at 0.18 alpha, set in 36 points from the left, so the two are told apart by shape as in Claude's and ChatGPT's apps |
 | The agent's | Blocks: paragraphs, headings a size up (17, 15, then 13 points), bullet and numbered lists with hanging indents and nested items set in, fenced code on a darker rounded fill in monospace with Copy at its corner, which shows a tick for a moment, quotes with a bar at their left, rules, and tables as their lines in monospace. Inline markdown, bold, italic, `code` and links, is read inside each block. A thin blinking bar in the agent's color stands at the end while the text streams |
-| Tools | Two or more in a row, with no words between, are one line: "Running 3 commands" with the last one's command while they run, "Ran 3 commands" with a tick when all returned, a cross when one failed; "tools" in place of "commands" when any is not Bash. A click opens the line into its tools, each as a single tool is drawn. One tool stays one line: gray while it runs, a tick or a cross after, a click shows what it returned |
+| Tools | No rows since December 11, 2026: one live line says what the agent is doing while it works, and goes when its words come ([the agent at work](agent-activity.md)). Until then two or more in a row were one line, "Ran 3 commands", with a tick or a cross |
 | Approval | The same card, the command on the code block's fill, Allow in the accent color |
 | Notes | A centered gray line, as "Stopped." reads in both apps |
 
-The conversation is at 13 points, the tools and the notes at 11, with 12
+The conversation is at 13 points, the notes at 11, with 12
 points between rows, at the usual text size, which the person changes
 (below, since December 10, 2026); the window's other panels stay as they are.
 
@@ -74,8 +74,9 @@ since they say what to do. Option-Return no longer breaks the line.
 
 ## The header and the conversations
 
-The conversation's title at the left, Stop beside the spinner while the
-agent works, then `+` for a new conversation and a clock. The clock opens a
+The conversation's title at the left, Stop while the agent works (the
+spinner beside it went on December 11, 2026, the live line saying it), then
+`+` for a new conversation and a clock. The clock opens a
 popover of the project's conversations, most recent first, each with its
 title and when it was last used, the one shown in bold on a fill, and a
 `…` menu with Rename and Delete; a click on a row shows that conversation.
