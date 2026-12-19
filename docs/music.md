@@ -197,6 +197,12 @@ its ceiling. For a file that is to be encoded or streamed, set `true_peak:
 true` on the master's last limiter with `ceiling_db` the true peak wanted,
 −1 as a rule, instead of lowering the ceiling by guess or the whole export
 with `--peak`; the render's report then reads at or under it.
+When the question is whether something is wrong rather than how much, look:
+`daw look RENDER --bars 19-21 --track drums --track bass` draws that stretch
+with each stem's clips, notes, waveform and spectrogram, and prints the
+picture's path to open (`daw describe listen.look`). Look at an edit's edges, a
+tail, a layered hit or a riser before saying it is right, close in, and take
+the numbers for the fix from the song and the measurements, not the pixels.
 When the person names a song as what the mix should sound like, keep it with
 `daw reference add FILE --name NAME` and read `daw compare RENDER --reference
 NAME` for how the mix differs from it, by section (`daw describe reference`);

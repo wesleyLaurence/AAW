@@ -250,6 +250,10 @@ Python, in `src/agent_daw`:
   inspection, audition WAVs and content-addressed project imports.
 - `perception.py`: saved-render loudness, spectrum, stereo and energy analysis;
   snapshot-derived musical context, render comparisons and PNG summaries.
+- `look.py`: a stretch of a render or an audio file as a PNG on its bars, each
+  stem with its clips and notes from the render's snapshot, its waveform and a
+  spectrogram through three windows by pitch (`daw look`); see
+  [look.md](features/look.md).
 - `overlap.py`: where two stems of a render put their energy in the same band
   at the same moments, from each stem's power in cells of a band by a sixteenth
   note against the stems' sum: the pairs in `daw listen`, one pair by band and
@@ -309,10 +313,10 @@ Python, in `src/agent_daw`:
 - `timeline.py`: a song's places in beats and seconds, where each track's sound is,
   and the start of a sound that ends on a beat; see
   [timeline.md](features/timeline.md).
-- `cli.py`: `samples`, `reference`, `listen`, `compare`, `check`, `timeline`,
+- `cli.py`: `samples`, `reference`, `listen`, `look`, `compare`, `check`, `timeline`,
   `joins`, `export`, `separate` and `transcribe`. `check` is `inspect` with measured root notes and the
   model's warnings, as objects with a code.
-  Every other command is passed to the Rust `daw`, which passes these nine back, so
+  Every other command is passed to the Rust `daw`, which passes these back, so
   there is one command either way. A
   sample import copies the file, or decodes a compressed one, and adds it to the
   song with `daw apply`, so a running host takes it as an undoable edit.

@@ -90,6 +90,7 @@ enum AgentActivity {
         case "render": return (5, Step(kind: .rendering, label: "Rendering"))
         case "export": return (5, Step(kind: .exporting, label: "Exporting"))
         case "listen", "joins": return (4, Step(kind: .listening, label: "Listening"))
+        case "look": return (4, Step(kind: .listening, label: "Looking at the sound"))
         case "compare": return (4, Step(kind: .listening, label: "Comparing"))
         case "record": return (4, Step(kind: .listening, label: "Recording"))
         case "samples":
