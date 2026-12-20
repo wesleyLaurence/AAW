@@ -206,6 +206,31 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
+- A de-esser: the band, a threshold or range, split-band or wideband, and a
+  switch to hear the key. The person's mix skill, from *Zen & the Art of
+  Mixing*, de-esses every vocal; a compressor keyed by an EQ'd copy of the
+  vocal, its stand-in, ducks all of it, not only the top.
+- A compressor's `mix_percent`, and a high-pass on its detector that works
+  with no key, on the master too: parallel compression and 2-bus glue
+  without a return, and a glue compressor the low end does not drive.
+- The limiter oversampled, 8× or more, as the clipper is, so it holds the
+  level between samples without the true-peak stage the book says changes
+  the sound, at the book's −0.3 dBFS.
+- Returns inside groups, or sends that follow a group's fader: turning the
+  vocals down turns their reverb down with them, and an `all` group carries
+  everything to the master.
+- A dynamic band in `eq`, its threshold and ratio and an optional key, for a
+  belted line.
+- Compressor characters (FET, opto, vari-mu, VCA), each one's detector and
+  color.
+- Tremolo, autopan and a flanger synced to the tempo, beside the phaser; an
+  LFO on any effect's field.
+- Reverb types (plate, room, hall, chamber, spring, gated) and an impulse
+  response read from a file; an exciter; an amp and cabinet.
+- Pitch correction: speed, scale, vibrato and drift, and a note's pitch
+  edited by hand.
+- `daw align A B`: the offset and polarity between two tracks of one source,
+  measured and applied.
 - Sends from a return to a return.
 - MIDI controller and expression editing, including pedal, pitch bend and MPE.
 - MIDI files beyond one part (D65): a file of several tracks or channels made
@@ -329,6 +354,11 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
 - A certified true-peak measurement; the engine's 4× oversampled peak is an
   estimate, which a limiter on a true peak holds and would have to read as
   the measurement does.
+- For the mix skill's calls by ear: the vocal against the track by phrase,
+  steady or jumping; sibilance by time in a vocal stem; the correlation and
+  polarity of two tracks; a band the arrangement leaves empty in a section,
+  the octave above the bass most of all; and how many parts sound in each
+  section.
 - Render caching per track.
 
 ### Export
@@ -337,6 +367,10 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   one call.
 - A level match that compares the kept parts, not whole files.
 - Stems, MIDI and a project another DAW opens.
+- Stems by family that sum to the mix: each group with its share of the
+  returns and without the master chain, unlimited, checked against the mix.
+- An album: running order, gaps, each song's ISRC, a DDP or cue sheet, and
+  dither when the bit depth drops.
 
 ### Recording
 
@@ -359,6 +393,9 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
 
 ### The app
 
+- Crossfeed on the monitor output for headphones, never in a render; and a
+  listening view that hides the arrangement and plays the song through, as
+  the mix skill asks of the person at the end of a mix.
 - The first window and the browser's first showing hold the main thread
   100–155 ms, SwiftUI building and laying out their views once a launch,
   the last stalls over 100 ms the [performance](features/performance.md)
