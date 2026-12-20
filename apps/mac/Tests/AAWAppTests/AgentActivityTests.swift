@@ -76,7 +76,7 @@ final class AgentActivityTests: XCTestCase {
                      "schedule", "check", "key", "model", "set", "toggle", "remove", "apply", "batch", "undo", "redo", "fmt",
                      "track", "group", "return", "clip", "audio", "note", "pad", "midi", "instrument", "synth", "effect", "send",
                      "lane", "tempo", "section", "marker", "range", "play", "stop", "locate", "loop", "record", "render",
-                     "listen", "compare", "joins", "export", "samples", "reference", "separate", "transcribe", "generate",
+                     "listen", "look", "compare", "joins", "export", "samples", "reference", "separate", "transcribe", "generate",
                      "patch", "rack"]
         for verb in verbs {
             XCTAssertNotEqual(AgentActivity.daw(verb, [], label: nil).step.label, "Working", verb)

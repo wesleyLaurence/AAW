@@ -1,4 +1,4 @@
-"""The Python part of `daw`: the sample library, references, perception, `check`, `timeline`, `joins`, `export`, `separate`, `transcribe` and `key`.
+"""The Python part of `daw`: the sample library, references, perception, `look`, `check`, `timeline`, `joins`, `export`, `separate`, `transcribe` and `key`.
 
 Every other command belongs to the Rust `daw` and is passed on to it, so `uv run
 daw` and the Rust binary are one command. Results are JSON on stdout; errors go
@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-COMMANDS = ("samples", "reference", "listen", "compare", "check", "timeline", "joins", "export", "separate", "transcribe", "key")
+COMMANDS = ("samples", "reference", "listen", "look", "compare", "check", "timeline", "joins", "export", "separate", "transcribe", "key")
 
 
 def engine() -> Path:
@@ -447,6 +447,34 @@ def parser():
         help="Write mono.wav and small-speaker.wav beside the analysis: the mix as "
         "translation measures it, for a person to hear (daw describe listen)",
     )
+    look = sub.add_parser(
+        "look",
+        help="Draw a stretch of a render or an audio file on its bars, as PNG: the mix or the stems "
+        "named, each with its clips and notes, waveform and spectrogram (daw describe listen.look)",
+        description="daw look RENDER --bars 19-21 --track drums --track bass draws that stretch and prints "
+        "the picture's path: open it to see it. Without a range it is the whole, and without --track the "
+        "mix. Any audio file can be looked at too, with bars where daw samples beats has mapped it.",
+    )
+    look.add_argument("source", type=Path, help="A render: its folder, report or renders/latest.json; or an audio file")
+    look.add_argument(
+        "--track",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="A track, group or return of the render, or mix; repeat for up to 6, or drums,bass",
+    )
+    stretch = look.add_mutually_exclusive_group()
+    stretch.add_argument("--bars", metavar="A-B", help="From the start of bar A to the end of bar B, from 1: 19-21, or 19")
+    stretch.add_argument("--beats", metavar="A-B", help="From one beat of the song to another, from 0: 72-80, 75.5-77")
+    stretch.add_argument("--seconds", metavar="A-B", help="From one time to another: 80-84, 1:20-1:24")
+    stretch.add_argument("--section", metavar="ID", help="One section of the song")
+    look.add_argument(
+        "--picture",
+        type=Path,
+        metavar="OUT.png",
+        help="Where to write it; analysis/look/ in the render's folder unless given, or the Mac's "
+        "temporary folder for an audio file",
+    )
     compare = sub.add_parser(
         "compare",
         help="Compare two renders: actual and loudness-matched deltas; or one "
@@ -717,6 +745,10 @@ def execute(a):
         return timeline.report(
             a.project, a.seconds, a.beats, a.end_at, a.pad, a.fit, a.tail, a.tempo_for
         )
+    if a.command == "look":
+        from . import look
+
+        return look.look(a.source, a.track, a.bars, a.beats, a.seconds, a.section, a.picture)
     if a.command == "joins":
         from . import joins
 

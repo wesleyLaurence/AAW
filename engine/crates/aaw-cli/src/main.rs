@@ -5,8 +5,8 @@
 //! recorded in its history. Otherwise they run headless: load, apply, save, exit.
 //!
 //! The sample library and the perception tools are Python: `samples`,
-//! `reference`, `listen`, `compare`, `check`, `timeline`, `joins`, `export`,
-//! `separate` and `transcribe` run there, with this process's arguments and output.
+//! `reference`, `listen`, `look`, `compare`, `check`, `timeline`, `joins`,
+//! `export`, `separate` and `transcribe` run there, with this process's arguments and output.
 //!
 //! Results print to stdout as JSON. Errors print `{"error", "command"}` to stderr
 //! with exit status 1.
@@ -69,7 +69,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Play and record", &["host", "close", "play", "stop", "locate", "loop", "record", "audio-device"]),
-    ("Render and measure", &["render", "listen", "compare", "joins", "export"]),
+    ("Render and measure", &["render", "listen", "look", "compare", "joins", "export"]),
     (
         "Sounds and libraries",
         &["samples", "reference", "separate", "transcribe", "generate", "patch", "rack", "favorite", "plugin", "keys"],
@@ -257,6 +257,11 @@ enum Top {
     /// band as two files to hear (daw describe listen).
     #[command(disable_help_flag = true)]
     Listen(Forwarded),
+    /// Draw a stretch of a render or an audio file on its bars, as a PNG to
+    /// open: --bars 19-21 --track drums --track bass, each with its clips and
+    /// notes, waveform and spectrogram (daw describe listen.look).
+    #[command(disable_help_flag = true)]
+    Look(Forwarded),
     /// Compare two renders: actual and loudness-matched differences; or a
     /// render with a reference, section by section: RENDER --reference NAME.
     #[command(disable_help_flag = true)]
@@ -2284,6 +2289,7 @@ fn run(cli: &Cli) -> Result<Json> {
         Top::Samples(_)
         | Top::Reference(_)
         | Top::Listen(_)
+        | Top::Look(_)
         | Top::Compare(_)
         | Top::Check(_)
         | Top::Timeline(_)
@@ -3546,6 +3552,7 @@ fn name(top: &Top) -> String {
         Top::Samples(_) => "samples".into(),
         Top::Reference(_) => "reference".into(),
         Top::Listen(_) => "listen".into(),
+        Top::Look(_) => "look".into(),
         Top::Compare(_) => "compare".into(),
         Top::Check(_) => "check".into(),
         Top::Timeline(_) => "timeline".into(),
@@ -3654,6 +3661,7 @@ fn main() -> ExitCode {
     if let Top::Samples(f)
     | Top::Reference(f)
     | Top::Listen(f)
+    | Top::Look(f)
     | Top::Compare(f)
     | Top::Check(f)
     | Top::Timeline(f)

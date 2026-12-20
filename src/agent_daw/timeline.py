@@ -247,6 +247,25 @@ def track_pads(track) -> dict:
     return {}
 
 
+def audio_regions(track, project, root: Path, tempo_map: TempoMap) -> list[tuple[int, Region]]:
+    """A track's audio clips as the engine plays them, each region with the
+    number of the clip it is of, as tracks.T.audio.N: a looped clip is a region a
+    repetition, and one that changes speed a region a part."""
+    # A deactivated clip plays nothing, and the one before it leaves as if alone.
+    played = [
+        (number, p)
+        for number, clip in enumerate(track.get("audio", []))
+        if clip.get("active", True)
+        for r in repetitions(clip, tempo_map)
+        for w in warp_parts(r)
+        for p in parts(w, tempo_map, _file_seconds(project, root, w))
+    ]
+    audio = [p for _, p in played]
+    return [
+        (number, clip_region(track["id"], i, audio, project, root)) for i, (number, _) in enumerate(played)
+    ]
+
+
 def regions(project, root: Path):
     """Every forward hit and audio clip of the song as a region, by track, in
     time order."""
@@ -278,16 +297,7 @@ def regions(project, root: Path):
             )
         )
     for track in project["tracks"]:
-        # A deactivated clip plays nothing, and the one before it leaves as if alone.
-        audio = [
-            p
-            for clip in track.get("audio", [])
-            if clip.get("active", True)
-            for r in repetitions(clip, tempo_map)
-            for w in warp_parts(r)
-            for p in parts(w, tempo_map, _file_seconds(project, root, w))
-        ]
-        clips = [clip_region(track["id"], i, audio, project, root) for i in range(len(audio))]
+        clips = [region for _, region in audio_regions(track, project, root, tempo_map)]
         if clips:
             found[track["id"]] = sorted(found.get(track["id"], []) + clips, key=lambda r: r.start)
     return found

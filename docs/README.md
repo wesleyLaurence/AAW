@@ -38,6 +38,7 @@ Built:
 | [effects](features/effects.md) | Insert effects on tracks, returns and the master, sidechain compression, the limiter, delay, reverb, and sends to returns |
 | [automation](features/automation.md) | Lanes for levels, pans, sends and effect parameters |
 | [perception](features/perception.md) | `daw listen` and `daw compare` |
+| [a stretch of sound as a picture](features/look.md) | `daw look`: part of a render or a file drawn on its bars, each stem with its clips, notes, waveform and spectrogram |
 | [sample analysis](features/sample-analysis.md) | `daw samples analyze`, measured search filters, root-note warnings |
 | [sound descriptors](features/sound-descriptors.md) | What a sample sounds like in seven numbers and five words, `daw samples search` sorted and filtered by them, `daw samples like`, and a category from the audio |
 | [beat map](features/beat-map.md) | `daw samples beats`: a song's tempo and where it steps, beats, downbeats and phrases |

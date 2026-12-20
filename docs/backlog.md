@@ -472,6 +472,12 @@ checkout (D75):
 
 One line each, newest first.
 
+- Two sounds lined up in `daw look`: the same stretch of two renders, before and
+  after, or a stem against a reference's, one over the other on one ruler. From
+  the person's question about pictures for the agent, December 17, 2026.
+- `overview.png` counting bars from 1, as `daw map`, the ruler and `daw look` do,
+  where it counts beats from 0 now; and a long song in rows of bars rather than
+  one strip. From the same talk.
 - What comes in, part by part: a command that reads each stem `daw separate`
   made bar by bar and lists where its level, register or note density jumps
   against the bars before ("other: bar 13, a line comes in at G♯4–C6, +3 dB,
