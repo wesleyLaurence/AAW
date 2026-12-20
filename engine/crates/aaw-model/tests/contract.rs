@@ -385,7 +385,7 @@ fn a_part_of_a_topic_is_that_part_alone() {
     let compressor = contract::describe_part("effects", "compressor", false).unwrap().unwrap();
     assert_eq!(compressor["semantics"].as_object().unwrap().keys().collect::<Vec<_>>(), ["compressor"]);
     let fields = compressor["fields"].as_object().unwrap();
-    assert_eq!(fields.len(), 10);
+    assert_eq!(fields.len(), 12);
     assert!(fields.keys().all(|f| f.starts_with("compressor.")));
     assert!(compressor.get("schema").is_none());
     // A field's path past the part, with or without its brackets.

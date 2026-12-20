@@ -131,6 +131,41 @@ def test_compressor_static_curve_and_report(tmp_path):
     assert report[0]["fraction_over_1db_reduction"] > 0.95
 
 
+def test_compressor_mix_blends_the_input_back(tmp_path):
+    """mix_percent sums the compressed signal, makeup included, with the input:
+    parallel compression in one device, moved by a lane as effects.REF.mix_percent.
+    At 100 it is left out and changes nothing."""
+    spec = {"type": "compressor", "threshold_db": -20, "ratio": 4, "knee_db": 0, "attack_ms": 1, "release_ms": 200, "makeup_db": 3}
+    x = tone(1000, 2, amp=0.5)
+    full, _ = run_chain(tmp_path / "full", [spec], x)
+    same, _ = run_chain(tmp_path / "same", [{**spec, "mix_percent": 100}], x)
+    assert np.array_equal(same, full)
+    assert "mix_percent" not in (tmp_path / "same" / "song.yaml").read_text()
+    half, report = run_chain(tmp_path / "half", [{**spec, "mix_percent": 50}], x)
+    assert np.allclose(half, 0.5 * x + 0.5 * full, atol=1e-6)
+    # The detector works the same whatever the mix.
+    assert abs(report[0]["max_gain_reduction_db"] - 10.5) < 0.3
+    dry, _ = run_chain(tmp_path / "dry", [{**spec, "mix_percent": 0}], x)
+    assert np.array_equal(dry, x.astype(np.float32))
+    lane, _ = run_chain(tmp_path / "lane", [spec], x, automation={0: {"mix_percent": [(0, 50)]}})
+    assert np.allclose(lane, half, atol=1e-7)
+
+
+def test_compressor_detector_highpass(tmp_path):
+    """detector_highpass_hz filters what the detector hears, not the audio: a
+    low sine over the threshold is left alone through it."""
+    spec = {"type": "compressor", "threshold_db": -20, "ratio": 4, "knee_db": 0}
+    x = tone(40, 2, amp=0.5)
+    _, plain = run_chain(tmp_path / "plain", [spec], x)
+    assert plain[0]["max_gain_reduction_db"] > 9
+    y, filtered = run_chain(tmp_path / "filtered", [{**spec, "detector_highpass_hz": 200}], x)
+    assert filtered[0]["max_gain_reduction_db"] < 0.1
+    assert np.array_equal(y, x.astype(np.float32))
+    assert "detector_highpass_hz: 200" in (tmp_path / "filtered" / "song.yaml").read_text()
+    with pytest.raises(ValueError, match="detector_highpass_hz"):
+        run_chain(tmp_path / "low", [{**spec, "detector_highpass_hz": 10}], x)
+
+
 def test_compressor_below_threshold_is_transparent(tmp_path):
     spec = {"type": "compressor", "threshold_db": -6, "knee_db": 0}
     x = tone(220, amp=0.25)

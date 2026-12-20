@@ -37,6 +37,12 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // A compressor's detector highpass and mix; a delay, a reverb and
+        // others have mix_percent too, so only a compressor's is dropped.
+        vec![
+            added("detector_highpass_hz", Value::None),
+            Added { key: "mix_percent", default: Value::Float(100.0), beside: Some("threshold_db"), unless: None },
+        ],
         // An audio clip's warp markers.
         vec![added("warp", Value::None)],
         // An equalizer's output gain; a saturation and an overdrive have the

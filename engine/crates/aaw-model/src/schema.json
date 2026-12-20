@@ -270,6 +270,27 @@
           "title": "Makeup Db",
           "type": "number"
         },
+        "detector_highpass_hz": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detector Highpass Hz"
+        },
+        "mix_percent": {
+          "default": 100,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Mix Percent",
+          "type": "number"
+        },
         "sidechain": {
           "anyOf": [
             {
