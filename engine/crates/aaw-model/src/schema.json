@@ -749,6 +749,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -775,6 +776,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -1142,6 +1146,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -1168,6 +1173,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -1371,6 +1379,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -1397,6 +1406,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2123,6 +2135,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2149,6 +2162,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2633,6 +2649,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2656,6 +2673,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2906,6 +2926,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2932,6 +2953,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -3356,6 +3380,74 @@
       "title": "Clipper",
       "type": "object"
     },
+    "DeEsser": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "de_esser",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "frequency_hz": {
+          "default": 6000,
+          "maximum": 16000,
+          "minimum": 2000,
+          "title": "Frequency Hz",
+          "type": "number"
+        },
+        "threshold_db": {
+          "default": -30,
+          "maximum": 0,
+          "minimum": -60,
+          "title": "Threshold Db",
+          "type": "number"
+        },
+        "range_db": {
+          "default": 6,
+          "maximum": 24,
+          "minimum": 0,
+          "title": "Range Db",
+          "type": "number"
+        },
+        "mode": {
+          "default": "split",
+          "enum": [
+            "split",
+            "wide"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "listen": {
+          "default": false,
+          "title": "Listen",
+          "type": "boolean"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "DeEsser",
+      "type": "object"
+    },
     "Rack": {
       "additionalProperties": false,
       "properties": {
@@ -3399,6 +3491,7 @@
                 "filter": "#/$defs/Filter",
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
+                "de_esser": "#/$defs/DeEsser",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -3423,6 +3516,9 @@
               },
               {
                 "$ref": "#/$defs/Clipper"
+              },
+              {
+                "$ref": "#/$defs/DeEsser"
               },
               {
                 "$ref": "#/$defs/Delay"

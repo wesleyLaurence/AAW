@@ -49,7 +49,7 @@ The goal is **a programmable, agent-native environment for making music**.
 **A full DAW.** An arrangement of audio and MIDI clips, a piano roll, a Drum
 Rack, a sampler, a polyphonic synthesizer with patches, recording, a mixer with
 groups, sends and returns, built-in effects (EQ, compressor with sidechain,
-limiter, clipper, saturation, reverb, delay and more), automation, and export to
+de-esser, limiter, clipper, saturation, reverb, delay and more), automation, and export to
 WAV, AIFF, FLAC, AAC or MP3. One engine plays the song live and renders it, so
 what you hear while working is what you export.
 

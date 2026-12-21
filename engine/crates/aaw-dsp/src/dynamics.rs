@@ -1,4 +1,4 @@
-//! The compressor and the limiter.
+//! The compressor, the de-esser and the limiter.
 
 use crate::biquad::{butter, Cascade};
 use crate::envelope::Knob;
@@ -242,6 +242,156 @@ impl Compressor {
         self.threshold.take_over(&old.threshold);
         self.makeup.take_over(&old.makeup);
         self.mix.take_over(&old.mix);
+    }
+}
+
+/// A de-esser's attack and release: the compressor's detector, fast enough
+/// for an ess's first milliseconds, and back within a few tens of
+/// milliseconds so the vowel after it keeps its top.
+const DE_ESSER_ATTACK_MS: f64 = 1.0;
+const DE_ESSER_RELEASE_MS: f64 = 30.0;
+
+/// The static settings of a de-esser.
+#[derive(Clone, Copy, Debug)]
+pub struct DeEsserSettings {
+    pub frequency_hz: f64,
+    /// The top alone, as a high shelf, or the whole signal.
+    pub split: bool,
+    /// What the detector hears in place of the output.
+    pub listen: bool,
+}
+
+/// A high shelf whose gain may move every sample: Simper's trapezoidal
+/// state-variable filter, whose two states stay near signal level as the
+/// gain moves. At 0 dB it passes its input exactly, whatever its state.
+#[derive(Clone, Debug)]
+struct Shelf {
+    /// `tan(pi f / rate)`.
+    tan: f64,
+    /// The gain in dB it is tuned for, and its tuning (g, k, m0, m1, m2).
+    db: f64,
+    tuning: [f64; 5],
+    /// The two integrator states, per channel.
+    state: [[f64; 2]; 2],
+}
+
+impl Shelf {
+    fn new(frequency_hz: f64, rate: f64) -> Shelf {
+        let tan = (std::f64::consts::PI * frequency_hz.min(rate * 0.45) / rate).tan();
+        let mut shelf = Shelf { tan, db: f64::NAN, tuning: [0.0; 5], state: [[0.0; 2]; 2] };
+        shelf.tune(0.0);
+        shelf
+    }
+
+    #[inline]
+    fn tune(&mut self, db: f64) {
+        if db == self.db {
+            return;
+        }
+        self.db = db;
+        let a = 10f64.powf(db / 40.0);
+        let k = std::f64::consts::SQRT_2;
+        self.tuning = [self.tan * a.sqrt(), k, a * a, k * (1.0 - a) * a, 1.0 - a * a];
+    }
+
+    #[inline]
+    fn tick(&mut self, x: Frame) -> Frame {
+        let [g, k, m0, m1, m2] = self.tuning;
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let (a2, a3) = (g * a1, g * g * a1);
+        let mut y = [0.0; 2];
+        for c in 0..2 {
+            let [ic1, ic2] = self.state[c];
+            let v3 = x[c] - ic2;
+            let v1 = a1 * ic1 + a2 * v3;
+            let v2 = ic2 + a2 * ic1 + a3 * v3;
+            self.state[c] = [2.0 * v1 - ic1, 2.0 * v2 - ic2];
+            y[c] = if m1 == 0.0 && m2 == 0.0 { x[c] } else { m0 * x[c] + m1 * v1 + m2 * v2 };
+        }
+        y
+    }
+}
+
+/// A de-esser: the signal over `frequency_hz`, through a fourth-order
+/// Butterworth highpass, heard by the compressor's stereo-linked peak
+/// detector against the threshold, and what passes it turned down, by the
+/// range at most: the band held at the threshold up to there. Split, the
+/// reduction is a high shelf's whose middle is `frequency_hz`; wide, it is
+/// the whole signal's. With no latency; a signal that never reaches the
+/// threshold passes bit for bit.
+#[derive(Clone, Debug)]
+pub struct DeEsser {
+    settings: DeEsserSettings,
+    detector: Cascade,
+    shelf: Shelf,
+    alpha: f64,
+    hold: ReleaseHold,
+    /// The attack pole's state.
+    z: f64,
+    pub threshold: Knob,
+    pub range: Knob,
+    thresholds: Vec<f64>,
+    ranges: Vec<f64>,
+    pub reduction: Reductions,
+    /// The hops its panel draws, when it is watched.
+    pub hopper: Hopper,
+}
+
+impl DeEsser {
+    pub fn new(settings: DeEsserSettings, threshold: Knob, range: Knob, rate: f64, max_block: usize) -> DeEsser {
+        DeEsser {
+            settings,
+            detector: Cascade::new(butter(4, settings.frequency_hz.min(rate * 0.45), true, rate)),
+            shelf: Shelf::new(settings.frequency_hz, rate),
+            alpha: (-1000.0 / (DE_ESSER_ATTACK_MS * rate)).exp(),
+            hold: ReleaseHold::new(DE_ESSER_RELEASE_MS * rate / 1000.0),
+            z: 0.0,
+            threshold,
+            range,
+            thresholds: vec![0.0; max_block],
+            ranges: vec![0.0; max_block],
+            reduction: Reductions::default(),
+            hopper: Hopper::default(),
+        }
+    }
+
+    pub fn process(&mut self, x: &mut [Frame], clock: Clock) {
+        let n = x.len();
+        self.threshold.fill(clock.frame, clock.step, &mut self.thresholds[..n]);
+        self.range.fill(clock.frame, clock.step, &mut self.ranges[..n]);
+        let watched = self.hopper.on(&clock);
+        for i in 0..n {
+            let band = self.detector.tick(x[i]);
+            let level = peak_db(band);
+            let over = if level.is_finite() { (level - self.thresholds[i]).clamp(0.0, self.ranges[i].max(0.0)) } else { 0.0 };
+            let held = self.hold.tick(over);
+            let reduction = (1.0 - self.alpha) * held + self.z;
+            self.z = self.alpha * reduction;
+            self.reduction.record(reduction, clock.frame + i as i64 * clock.step, &clock);
+            let out = if self.settings.split {
+                self.shelf.tune(-reduction);
+                self.shelf.tick(x[i])
+            } else if reduction > 0.0 {
+                let gain = 10f64.powf(-reduction / 20.0);
+                [x[i][0] * gain, x[i][1] * gain]
+            } else {
+                x[i]
+            };
+            x[i] = if self.settings.listen { band } else { out };
+            if watched {
+                self.hopper.add(peak(band), peak(x[i]), reduction, self.thresholds[i]);
+            }
+        }
+    }
+
+    /// Continues from `old`'s detector and shelf; the levels glide to their own.
+    pub fn take_over(&mut self, old: &DeEsser) {
+        self.detector.take_over(&old.detector);
+        self.shelf.state = old.shelf.state;
+        self.hold.held = old.hold.held;
+        self.z = old.z;
+        self.threshold.take_over(&old.threshold);
+        self.range.take_over(&old.range);
     }
 }
 
@@ -702,6 +852,135 @@ mod tests {
             c.process(chunk, None, clock());
             l2.process(chunk, clock());
             t2.process(chunk, clock());
+        }
+        assert_eq!(whole, halves);
+    }
+
+    fn de_esser(hz: f64, threshold: f64, range: f64, split: bool, listen: bool) -> DeEsser {
+        let settings = DeEsserSettings { frequency_hz: hz, split, listen };
+        DeEsser::new(settings, Knob::new(Param::fixed(threshold), 240), Knob::new(Param::fixed(range), 240), 48000.0, 4096)
+    }
+
+    fn de_essed(mut d: DeEsser, x: &[Frame]) -> Vec<Frame> {
+        let mut y = x.to_vec();
+        for chunk in y.chunks_mut(4096) {
+            d.process(chunk, clock());
+        }
+        y
+    }
+
+    /// A low tone and a high one together: a voice and its ess.
+    fn voice(low: f64, high: f64, high_hz: f64, n: usize) -> Vec<Frame> {
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / 48000.0;
+                let x = low * (2.0 * PI * 300.0 * t).sin() + high * (2.0 * PI * high_hz * t).sin();
+                [x, x]
+            })
+            .collect()
+    }
+
+    /// The amplitude of the tone at `hz` in the last half of `y`, in dB.
+    fn tone_db(y: &[Frame], hz: f64) -> f64 {
+        let half = &y[y.len() / 2..];
+        let (mut s, mut c) = (0.0, 0.0);
+        for (i, f) in half.iter().enumerate() {
+            let w = 2.0 * PI * hz * i as f64 / 48000.0;
+            s += f[0] * w.sin();
+            c += f[0] * w.cos();
+        }
+        20.0 * (2.0 * (s * s + c * c).sqrt() / half.len() as f64).log10()
+    }
+
+    #[test]
+    fn a_de_esser_leaves_what_stays_under_its_threshold() {
+        // The top, 0.05 or -26 dB, under a threshold of -20; the low tone
+        // is loud and the detector does not hear it.
+        let x = voice(0.9, 0.05, 7000.0, 48000);
+        for split in [true, false] {
+            assert_eq!(de_essed(de_esser(6000.0, -20.0, 12.0, split, false), &x), x);
+        }
+    }
+
+    #[test]
+    fn split_it_turns_the_top_down_and_wide_the_whole() {
+        // The top 12 dB over the threshold with a range of 24: held at the
+        // threshold, 12 dB down over an octave above the shelf's middle. A
+        // tone whose samples walk slowly past its crests, as one near a quarter of
+        // the rate does, would be read up to 3 dB under them between crests.
+        let x = voice(0.5, amplitude(-18.0), 13337.0, 48000);
+        let y = de_essed(de_esser(5000.0, -30.0, 24.0, true, false), &x);
+        let (top, low) = (tone_db(&y, 13337.0) - tone_db(&x, 13337.0), tone_db(&y, 300.0) - tone_db(&x, 300.0));
+        assert!((top + 12.0).abs() < 0.6, "the top {top}");
+        assert!(low.abs() < 0.05, "the low tone {low}");
+        let y = de_essed(de_esser(5000.0, -30.0, 24.0, false, false), &x);
+        let (top, low) = (tone_db(&y, 13337.0) - tone_db(&x, 13337.0), tone_db(&y, 300.0) - tone_db(&x, 300.0));
+        assert!((top + 12.0).abs() < 0.6 && (low + 12.0).abs() < 0.6, "wide: {top} {low}");
+        // The range is the most it takes off.
+        let y = de_essed(de_esser(5000.0, -30.0, 6.0, true, false), &x);
+        let top = tone_db(&y, 13337.0) - tone_db(&x, 13337.0);
+        assert!((top + 6.0).abs() < 0.3, "a range of 6: {top}");
+    }
+
+    #[test]
+    fn it_listens_to_what_its_detector_hears() {
+        let x = voice(0.5, 0.1, 9000.0, 48000);
+        let y = de_essed(de_esser(6000.0, -30.0, 6.0, true, true), &x);
+        assert!(tone_db(&y, 300.0) < tone_db(&x, 300.0) - 80.0, "the low tone is filtered out");
+        assert!((tone_db(&y, 9000.0) - tone_db(&x, 9000.0)).abs() < 0.5, "the top passes");
+    }
+
+    #[test]
+    fn an_ess_comes_and_goes() {
+        // Esses of 80 ms every quarter second over a held vowel: the top is
+        // turned down while one sounds and given back within the release.
+        let n = 48000;
+        let x: Vec<Frame> = voice(0.5, 0.0, 7000.0, n)
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let ess = if i % 12000 < 3840 { 0.3 * (2.0 * PI * 7000.0 * i as f64 / 48000.0).sin() } else { 0.0 };
+                [f[0] + ess, f[1] + ess]
+            })
+            .collect();
+        let mut d = de_esser(6000.0, -30.0, 12.0, true, false);
+        let mut y = x.clone();
+        for chunk in y.chunks_mut(4096) {
+            d.process(chunk, clock());
+        }
+        let r = &d.reduction.whole;
+        assert!(r.max > 11.0 && r.max <= 12.0, "{}", r.max);
+        // The ess is a third of the time, and the reduction falls under 1 dB
+        // in 75 ms, its release of 30 ms over the 12 dB it came from.
+        assert!(r.fraction_over_1db() > 0.55 && r.fraction_over_1db() < 0.65, "{}", r.fraction_over_1db());
+        // Between esses the vowel passes as it came.
+        let late = 12000 * 3 + 3840 + 20000.min(12000 - 3840 - 1);
+        assert!((y[late][0] - x[late][0]).abs() < 1e-3, "{} {}", y[late][0], x[late][0]);
+    }
+
+    #[test]
+    fn a_de_esser_does_not_depend_on_blocks_and_takes_over() {
+        let x: Vec<Frame> = voice(0.5, 0.2, 8000.0, 30000).iter().enumerate().map(|(i, f)| [f[0] * (1.0 + (i % 7000) as f64 / 7000.0) / 2.0, f[1]]).collect();
+        let whole = de_essed(de_esser(6000.0, -24.0, 9.0, true, false), &x);
+        let mut pieces = x.clone();
+        let mut d = de_esser(6000.0, -24.0, 9.0, true, false);
+        let (mut at, mut size) = (0, 1);
+        while at < pieces.len() {
+            let n = size.min(pieces.len() - at);
+            d.process(&mut pieces[at..at + n], clock());
+            at += n;
+            size = size * 5 % 997 + 1;
+        }
+        assert_eq!(whole, pieces);
+        let mut halves = x.clone();
+        let mut first = de_esser(6000.0, -24.0, 9.0, true, false);
+        for chunk in halves[..12288].chunks_mut(4096) {
+            first.process(chunk, clock());
+        }
+        let mut second = de_esser(6000.0, -24.0, 9.0, true, false);
+        second.take_over(&first);
+        for chunk in halves[12288..].chunks_mut(4096) {
+            second.process(chunk, clock());
         }
         assert_eq!(whole, halves);
     }

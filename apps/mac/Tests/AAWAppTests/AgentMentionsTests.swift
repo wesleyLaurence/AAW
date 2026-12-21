@@ -128,5 +128,8 @@ final class AgentMentionsTests: XCTestCase {
         XCTAssertEqual(AgentAttachment.Kind.bus.rawValue, "return")
         XCTAssertEqual(AgentMentions.readable("parametric_eq"), "parametric eq")
         XCTAssertEqual(AgentMentions.readable("synth"), "Synth")
+        XCTAssertEqual(AgentMentions.readable("de_esser"), "de-esser")
+        XCTAssertEqual(readable("de_esser"), "De-esser")
+        XCTAssertEqual(readable("low_shelf"), "Low shelf")
     }
 }

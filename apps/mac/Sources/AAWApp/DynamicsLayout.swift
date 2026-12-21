@@ -1,7 +1,7 @@
 import AAWCore
 import Foundation
 
-/// What the compressor's, the limiter's and the clipper's panels draw from
+/// What the compressor's, the limiter's, the clipper's and the de-esser's panels draw from
 /// the hops the engine leaves them: where a level and a reduction sit in a
 /// box, the hops folded into the columns of a scrolling display, where the
 /// threshold line is held and what a drag of it sets, and the held most.
@@ -20,8 +20,12 @@ enum DynamicsLayout {
     /// its ceiling shows.
     static let meterTopDb = 6.0
 
-    /// The reduction a meter reads down to: 24 dB for a compressor and a
-    /// limiter, 36 for a clipper, whose drive reaches 36 dB.
+    /// The effects whose reduction a meter beside their fields shows; a
+    /// compressor's is in its display.
+    static let metered: Set<String> = ["limiter", "clipper", "de_esser"]
+
+    /// The reduction a meter reads down to: 24 dB for a compressor, a
+    /// limiter and a de-esser, 36 for a clipper, whose drive reaches 36 dB.
     static func meterRange(kind: String) -> Double {
         kind == "clipper" ? 36 : 24
     }

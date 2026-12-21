@@ -95,12 +95,12 @@ Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
   warnings `daw check` gives of a valid song, each with a code (`check`); see
   [musical-checks.md](features/musical-checks.md).
 - `aaw-dsp`: bandlimited repitch, lane envelopes, the filter, EQ,
-  compressor/sidechain, limiter, clipper, delay, reverb, chorus, saturation,
+  compressor/sidechain, de-esser, limiter, clipper, delay, reverb, chorus, saturation,
   overdrive and utility devices with explicit block state, the level between the
   samples that a limiter on a true peak and the analyzer's meter read
   (`truepeak`), the spectrum tap an
   equalizer's panel
-  draws from, the gauge of hops a compressor's, a limiter's or a clipper's
+  draws from, the gauge of hops a compressor's, a limiter's, a clipper's or a de-esser's
   panel draws its levels and reduction from (`gauge`), the analyzer's ring
   and the meter that reads it for its
   levels, loudness, spectrum, stereo field, spectrogram and waveform (`meter`),
@@ -277,7 +277,7 @@ Python, in `src/agent_daw`:
   400 ms of a mix and its sections, from the analyzer's meter run over the
   saved audio (`aaw_dsp::loudness`, through `aaw_py.loudness`); how hard each
   track's scheduled hits land at its stem, at its group's and in the mix; and
-  each compressor's, limiter's and clipper's reduction over the song and by
+  each compressor's, limiter's, clipper's and de-esser's reduction over the song and by
   section,
   which the engine measures as it renders and writes in the render's report;
   their change in `daw compare`; see
@@ -440,7 +440,8 @@ the playing spectrum; see [parametric-eq.md](features/parametric-eq.md) and
 (with `true_peak`, a ceiling the render's estimated true peak does not pass; see
 [true-peak-limiter.md](features/true-peak-limiter.md)),
 `clipper` (a ceiling no sample passes, with a knee and oversampling; see
-[clipper.md](features/clipper.md)),
+[clipper.md](features/clipper.md)), `de_esser` (the top over a frequency held at a threshold, by a
+range at most, as a shelf or over the whole signal; see [de-esser.md](features/de-esser.md)),
 `delay`, `reverb`, `chorus`, `saturation`, `overdrive` (a distortion with a
 tone after its curve; see [overdrive.md](features/overdrive.md)), `utility`
 (gain, pan, width, mono below a frequency, polarity; see
@@ -713,7 +714,8 @@ choke groups, swing, gate release, block-size invariance, stems reconstruction,
 clipping rejection, copied-asset portability/tamper detection, incremental index
 updates, stable formatting, stale-edit rejection, section equivalence and track previews.
 Effect tests cover filter and EQ responses, compressor curves, limiter ceilings and
-latency, a true peak held, the clipper's ceiling, knee and latency, the overdrive's
+latency, a true peak held, the clipper's ceiling, knee and latency, the de-esser's
+shelf and range, the overdrive's
 curve and tone, delay echo timing, reverb
 decay and seeding, block-partition invariance,
 sidechain ducking and preview/stem equivalence. Routing tests cover pre/post-fader

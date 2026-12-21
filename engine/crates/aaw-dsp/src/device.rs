@@ -7,7 +7,7 @@ use crate::biquad::{butter, sections, Cascade};
 use crate::chorus::Chorus;
 use crate::clipper::Clipper;
 use crate::delay::Delay;
-use crate::dynamics::{Compressor, CompressorSettings, Limiter, Reductions};
+use crate::dynamics::{Compressor, CompressorSettings, DeEsser, DeEsserSettings, Limiter, Reductions};
 use crate::envelope::{Envelope, Knob, Param};
 use crate::gauge::{Gauge, Hopper};
 use crate::meter::Ring;
@@ -18,7 +18,7 @@ use crate::spectrum::Tap;
 use crate::svf::{self, Svf};
 use crate::utility::{Trim, Utility};
 use crate::{Clock, Frame};
-use aaw_model::{frame, Effect, FilterMode, TempoMap};
+use aaw_model::{frame, DeEsserMode, Effect, FilterMode, TempoMap};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -125,7 +125,7 @@ pub struct Plan {
     pub tap: Option<Arc<Tap>>,
     /// Where an analyzer's output goes, every frame, for the app's meters.
     pub ring: Option<Arc<Ring>>,
-    /// Where a compressor, a limiter or a clipper leaves what it heard and
+    /// Where a compressor, a limiter, a clipper or a de-esser leaves what it heard and
     /// took off, a hop at a time, for its panel.
     pub gauge: Option<Arc<Gauge>>,
     /// What an offline device of the person's own plays: its output as the
@@ -160,6 +160,8 @@ impl Plan {
                 latency = Clipper::latency(c.oversample);
                 hash(("clipper", c.oversample))
             }
+            // The detector's filters and the shelf are tuned to the frequency.
+            Effect::DeEsser(d) => hash(("de_esser", d.frequency_hz.to_bits(), d.mode, d.listen)),
             Effect::Delay(d) => {
                 let cut = |hz: Option<f64>| hz.is_some_and(|hz| hz != 0.0);
                 hash(("delay", &delay_times, cut(d.lowcut_hz), cut(d.highcut_hz), d.ping_pong))
@@ -282,6 +284,7 @@ pub enum Device {
     Compressor(Compressor),
     Limiter(Limiter),
     Clipper(Clipper),
+    DeEsser(DeEsser),
     Delay(Delay),
     Reverb(Reverb),
     Chorus(Chorus),
@@ -394,6 +397,16 @@ impl Unit {
                 d.hopper = hopper();
                 Device::Clipper(d)
             }
+            Effect::DeEsser(d) => {
+                let settings = DeEsserSettings {
+                    frequency_hz: d.frequency_hz,
+                    split: d.mode == DeEsserMode::Split,
+                    listen: d.listen,
+                };
+                let mut e = DeEsser::new(settings, knob("threshold_db", d.threshold_db), knob("range_db", d.range_db), rate, max_block);
+                e.hopper = hopper();
+                Device::DeEsser(e)
+            }
             Effect::Delay(d) => Device::Delay(Delay::new(
                 plan.delay_times.clone(),
                 d.lowcut_hz,
@@ -475,6 +488,7 @@ impl Unit {
             Device::Compressor(d) => d.process(x, key, clock),
             Device::Limiter(d) => d.process(x, clock),
             Device::Clipper(d) => d.process(x, clock),
+            Device::DeEsser(d) => d.process(x, clock),
             Device::Delay(d) => d.process(x, clock),
             Device::Reverb(d) => d.process(x, clock),
             Device::Chorus(d) => d.process(x, clock),
@@ -510,6 +524,7 @@ impl Unit {
             (Device::Compressor(new), Device::Compressor(was)) => new.take_over(was),
             (Device::Limiter(new), Device::Limiter(was)) => new.take_over(was),
             (Device::Clipper(new), Device::Clipper(was)) => new.take_over(was),
+            (Device::DeEsser(new), Device::DeEsser(was)) => new.take_over(was),
             (Device::Delay(new), Device::Delay(was)) => new.take_over(was),
             (Device::Reverb(new), Device::Reverb(was)) => new.take_over(was),
             (Device::Chorus(new), Device::Chorus(was)) => new.take_over(was),
@@ -521,23 +536,25 @@ impl Unit {
         }
     }
 
-    /// Gain reduction so far, for a compressor, a limiter or a clipper.
+    /// Gain reduction so far, for a compressor, a limiter, a clipper or a de-esser.
     pub fn reduction(&self) -> Option<&Reductions> {
         match &self.device {
             Device::Compressor(d) => Some(&d.reduction),
             Device::Limiter(d) => Some(&d.reduction),
             Device::Clipper(d) => Some(&d.reduction),
+            Device::DeEsser(d) => Some(&d.reduction),
             _ => None,
         }
     }
 
-    /// Has a compressor, a limiter or a clipper measure its reduction between these
+    /// Has a compressor, a limiter, a clipper or a de-esser measure its reduction between these
     /// timeline frames apart, for a render's sections.
     pub fn split_reduction(&mut self, edges: &[i64]) {
         match &mut self.device {
             Device::Compressor(d) => d.reduction.split(edges),
             Device::Limiter(d) => d.reduction.split(edges),
             Device::Clipper(d) => d.reduction.split(edges),
+            Device::DeEsser(d) => d.reduction.split(edges),
             _ => {}
         }
     }

@@ -2751,6 +2751,40 @@ impl SaturationMode {
     }
 }
 
+/// Where a de-esser turns down what its detector hears over the threshold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeEsserMode {
+    /// The top alone: a high shelf from `frequency_hz` up.
+    Split,
+    /// The whole signal.
+    Wide,
+}
+
+impl DeEsserMode {
+    pub const NAMES: [&'static str; 2] = ["split", "wide"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeEsserMode::Split => "split",
+            DeEsserMode::Wide => "wide",
+        }
+    }
+}
+
+/// A de-esser: the signal over `frequency_hz` heard against `threshold_db`,
+/// and what passes it turned down, by `range_db` at most, in the top alone or
+/// in all of it. `listen` plays what the detector hears.
+#[derive(Clone, Debug)]
+pub struct DeEsser {
+    pub id: Option<String>,
+    pub frequency_hz: f64,
+    pub threshold_db: f64,
+    pub range_db: f64,
+    pub mode: DeEsserMode,
+    pub listen: bool,
+    pub bypass: bool,
+}
+
 /// A stereo chorus: each channel through a delay of `delay_ms` moved by
 /// `depth_ms` either side at `rate_hz`, the right channel a quarter cycle
 /// behind the left, mixed under the dry signal.
@@ -2901,6 +2935,7 @@ pub enum Effect {
     Compressor(Compressor),
     Limiter(Limiter),
     Clipper(Clipper),
+    DeEsser(DeEsser),
     Delay(Delay),
     Reverb(Reverb),
     Chorus(Chorus),
@@ -2912,7 +2947,7 @@ pub enum Effect {
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 14] = ["filter", "eq", "compressor", "limiter", "clipper", "delay", "reverb", "chorus", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 15] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "delay", "reverb", "chorus", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -2943,6 +2978,7 @@ impl Effect {
             Effect::Compressor(_) => "compressor",
             Effect::Limiter(_) => "limiter",
             Effect::Clipper(_) => "clipper",
+            Effect::DeEsser(_) => "de_esser",
             Effect::Delay(_) => "delay",
             Effect::Reverb(_) => "reverb",
             Effect::Chorus(_) => "chorus",
@@ -2964,6 +3000,7 @@ impl Effect {
             Effect::Compressor(x) => x.bypass = bypass,
             Effect::Limiter(x) => x.bypass = bypass,
             Effect::Clipper(x) => x.bypass = bypass,
+            Effect::DeEsser(x) => x.bypass = bypass,
             Effect::Delay(x) => x.bypass = bypass,
             Effect::Reverb(x) => x.bypass = bypass,
             Effect::Chorus(x) => x.bypass = bypass,
@@ -3048,6 +3085,7 @@ impl Effect {
             Effect::Compressor(e) => e.id.as_deref(),
             Effect::Limiter(e) => e.id.as_deref(),
             Effect::Clipper(e) => e.id.as_deref(),
+            Effect::DeEsser(e) => e.id.as_deref(),
             Effect::Delay(e) => e.id.as_deref(),
             Effect::Reverb(e) => e.id.as_deref(),
             Effect::Chorus(e) => e.id.as_deref(),
@@ -3067,6 +3105,7 @@ impl Effect {
             Effect::Compressor(e) => e.bypass,
             Effect::Limiter(e) => e.bypass,
             Effect::Clipper(e) => e.bypass,
+            Effect::DeEsser(e) => e.bypass,
             Effect::Delay(e) => e.bypass,
             Effect::Reverb(e) => e.bypass,
             Effect::Chorus(e) => e.bypass,
@@ -3127,7 +3166,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'delay', 'reverb', 'chorus', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'delay', 'reverb', 'chorus', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3148,6 +3187,7 @@ impl Effect {
             ],
             "limiter" => &["type", "id", "ceiling_db", "release_ms", "lookahead_ms", "true_peak", "bypass"],
             "clipper" => &["type", "id", "ceiling_db", "drive_db", "knee_db", "oversample", "bypass"],
+            "de_esser" => &["type", "id", "frequency_hz", "threshold_db", "range_db", "mode", "listen", "bypass"],
             "delay" => &[
                 "type", "id", "time_beats", "feedback_percent", "lowcut_hz", "highcut_hz",
                 "ping_pong", "mix_percent", "bypass",
@@ -3265,6 +3305,27 @@ impl Effect {
                         drive_db: drive_db?,
                         knee_db: knee_db?,
                         oversample: oversample?,
+                        bypass: bypass?,
+                    }))
+                })()
+            }
+            "de_esser" => {
+                let frequency_hz = float(ctx, "frequency_hz", 6000.0, Bounds::ge_le("2000", "16000"));
+                let threshold_db = float(ctx, "threshold_db", -30.0, Bounds::ge_le("-60", "0"));
+                let range_db = float(ctx, "range_db", 6.0, Bounds::ge_le("0", "24"));
+                let mode = f.opt(ctx, "mode", DeEsserMode::Split, |c, x| {
+                    v::literal_str(c, x, &DeEsserMode::NAMES).map(|m| if m == "wide" { DeEsserMode::Wide } else { DeEsserMode::Split })
+                });
+                let listen = f.opt(ctx, "listen", false, v::boolean);
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                (|| {
+                    Some(Effect::DeEsser(DeEsser {
+                        id: id?,
+                        frequency_hz: frequency_hz?,
+                        threshold_db: threshold_db?,
+                        range_db: range_db?,
+                        mode: mode?,
+                        listen: listen?,
                         bypass: bypass?,
                     }))
                 })()
@@ -3538,6 +3599,13 @@ impl Effect {
                 o.opt("highcut_hz", e.highcut_hz.map(Value::Float));
                 o.bool("ping_pong", e.ping_pong, false);
                 o.float("mix_percent", e.mix_percent, 100.0);
+            }
+            Effect::DeEsser(e) => {
+                o.float("frequency_hz", e.frequency_hz, 6000.0);
+                o.float("threshold_db", e.threshold_db, -30.0);
+                o.float("range_db", e.range_db, 6.0);
+                o.str("mode", e.mode.as_str(), "split");
+                o.bool("listen", e.listen, false);
             }
             Effect::Reverb(e) => {
                 o.float("decay_seconds", e.decay_seconds, 1.5);

@@ -1,4 +1,4 @@
-"""Filter, eq, compressor, limiter and clipper, tested with generated audio.
+"""Filter, eq, compressor, de-esser, limiter and clipper, tested with generated audio.
 
 An effect chain is run on its own by rendering a song that plays the test signal
 once on a track with those effects; the track's stem is the chain's output.
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from agent_daw.model import load, save, validate
-from agent_daw.perception import oversampled_peak
+from agent_daw.perception import listen, oversampled_peak
 from helpers import SR, cli, daw, drum_track, level_db, render, run_chain, stem, tone
 
 
@@ -171,6 +171,45 @@ def test_compressor_below_threshold_is_transparent(tmp_path):
     x = tone(220, amp=0.25)
     y, _ = run_chain(tmp_path / "a", [spec], x)
     assert np.array_equal(y, x.astype(np.float32))
+
+
+def tone_db(y, freq):
+    """The amplitude of the tone at `freq` in the second half of `y`, in dB."""
+    half = y[len(y) // 2 :, 0]
+    w = 2 * np.pi * freq * np.arange(len(half)) / SR
+    return 20 * np.log10(2 * abs(np.sum(half * np.exp(-1j * w))) / len(half))
+
+
+def test_de_esser_turns_the_top_down(tmp_path):
+    """A de-esser hears the signal over frequency_hz and holds it at the
+    threshold, by range_db at most: split, in the top alone, as a shelf;
+    wide, in all of it. Its report and daw listen say what it took off."""
+    voice = tone(300, 2, amp=0.5) + tone(13337, 2, amp=10 ** (-18 / 20))
+    spec = {"type": "de_esser", "id": "ess", "frequency_hz": 5000, "threshold_db": -30, "range_db": 24}
+    split, report = run_chain(tmp_path / "split", [spec], voice)
+    assert report[0]["type"] == "de_esser"
+    assert report[0]["max_gain_reduction_db"] == pytest.approx(12, abs=0.3)
+    assert tone_db(split, 13337) - tone_db(voice, 13337) == pytest.approx(-12, abs=0.6)
+    assert abs(tone_db(split, 300) - tone_db(voice, 300)) < 0.05
+    assert "mode" not in (tmp_path / "split" / "song.yaml").read_text()
+    wide, _ = run_chain(tmp_path / "wide", [{**spec, "mode": "wide"}], voice)
+    assert tone_db(wide, 300) - tone_db(voice, 300) == pytest.approx(-12, abs=0.6)
+    six, _ = run_chain(tmp_path / "six", [{**spec, "range_db": 6}], voice)
+    assert tone_db(six, 13337) - tone_db(voice, 13337) == pytest.approx(-6, abs=0.3)
+    # Under the threshold it passes bit-identical.
+    quiet, _ = run_chain(tmp_path / "quiet", [{**spec, "threshold_db": -12}], voice)
+    assert np.array_equal(quiet, voice.astype(np.float32))
+    # The threshold is a lane.
+    lane, _ = run_chain(tmp_path / "lane", [{**spec, "threshold_db": 0}], voice, automation={0: {"threshold_db": [(0, -30)]}})
+    assert np.allclose(lane, split, atol=1e-7)
+    # Listening, it plays what its detector hears: the low tone is gone.
+    heard, _ = run_chain(tmp_path / "heard", [{**spec, "listen": True}], voice)
+    assert tone_db(heard, 300) < tone_db(voice, 300) - 80
+    (device,) = listen(tmp_path / "split" / "out", images=False)["effects"]["tracks"]["chain"]
+    assert (device["path"], device["type"]) == ("tracks.chain.effects.ess", "de_esser")
+    assert device["max_gain_reduction_db"] == pytest.approx(12, abs=0.3)
+    with pytest.raises(ValueError, match="mode"):
+        run_chain(tmp_path / "bad", [{**spec, "mode": "both"}], voice)
 
 
 def test_limiter_ceiling_latency_and_transparency(tmp_path):

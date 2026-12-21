@@ -206,10 +206,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- A de-esser: the band, a threshold or range, split-band or wideband, and a
-  switch to hear the key. The person's mix skill, from *Zen & the Art of
-  Mixing*, de-esses every vocal; a compressor keyed by an EQ'd copy of the
-  vocal, its stand-in, ducks all of it, not only the top.
 - The limiter oversampled, 8× or more, as the clipper is, so it holds the
   level between samples without the true-peak stage the book says changes
   the sound, at the book's −0.3 dBFS.
