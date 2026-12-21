@@ -119,10 +119,29 @@ render's report reads needs neither.
 - The app draws the switch from `describe`: seen in a scripted picture, and
   a scripted click on it changed the song.
 
+## An oversampled limiter beside it (measured 2026-12-21, not built)
+
+*Zen & the Art of Mixing* says to master with a limiter oversampled 8× or
+more at −0.3 dBFS, and to avoid a limiter's true-peak mode, which changes the
+sound. An `oversample` setting was built to compare and then dropped: the
+limiter at 2 to 16 times the rate, the gain found there and its movement
+brought back down. On four of the person's mixes driven 6 and 12 dB into a
+ceiling of −0.3, it and `true_peak` came out the same. The difference between
+the two outputs was 42 to 48 dB under the music, which is the 0.02 to 0.05 dB
+of level `true_peak` takes off more. The oversampled one let the estimate
+pass the ceiling by up to 0.1 dB, and by 0.8 on white noise far over, where
+the gain moves fastest. 8× and 16× read within 0.01 dB of 4×, and a longer
+kernel did no better. What the book warns against is a second stage after the
+limiter; `true_peak` is the one limiter reading the points between the
+samples, which is what an oversampled limiter does. The book's setting in
+AAW is `true_peak: true` with `ceiling_db: -0.3`.
+
 ## Open questions
 
 - Whether the limiter on a true peak is heard to duck more than without, on
-  a bright mix where it has a decibel more to take.
+  a bright mix where it has a decibel more to take. Measured on four mixes,
+  it is 0.02 to 0.05 dB quieter than an oversampled limiter and otherwise the
+  same signal.
 - Whether a new limiter should start with the switch on, since a master's
   limiter is what most are.
 - Whether the 0.01 dB should be told apart in the report, which says −1.01
