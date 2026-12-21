@@ -151,7 +151,7 @@ impl Plan {
                 let moving = (0..e.bands.len()).any(|j| ["freq_hz", "gain_db", "q"].iter().any(|f| moves(&format!("bands.{j}.{f}"))));
                 hash(("eq", moving, e.bands.iter().map(|b| (b.shape, b.sections())).collect::<Vec<_>>()))
             }
-            Effect::Compressor(_) => hash(("compressor", effect.sidechain().is_some())),
+            Effect::Compressor(c) => hash(("compressor", effect.sidechain().is_some(), c.detector_highpass_hz.map(f64::to_bits))),
             Effect::Limiter(l) => {
                 latency = Limiter::latency(l.lookahead_ms, rate as f64, l.true_peak);
                 hash(("limiter", latency, l.true_peak))
@@ -365,11 +365,13 @@ impl Unit {
                     attack_ms: c.attack_ms,
                     release_ms: c.release_ms,
                     knee_db: c.knee_db,
+                    detector_highpass_hz: c.detector_highpass_hz,
                 };
                 let mut d = Compressor::new(
                     settings,
                     knob("threshold_db", c.threshold_db),
                     knob("makeup_db", c.makeup_db),
+                    knob("mix_percent", c.mix_percent),
                     rate,
                     max_block,
                 );

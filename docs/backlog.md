@@ -210,9 +210,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   switch to hear the key. The person's mix skill, from *Zen & the Art of
   Mixing*, de-esses every vocal; a compressor keyed by an EQ'd copy of the
   vocal, its stand-in, ducks all of it, not only the top.
-- A compressor's `mix_percent`, and a high-pass on its detector that works
-  with no key, on the master too: parallel compression and 2-bus glue
-  without a return, and a glue compressor the low end does not drive.
 - The limiter oversampled, 8× or more, as the clipper is, so it holds the
   level between samples without the true-peak stage the book says changes
   the sound, at the book's −0.3 dBFS.

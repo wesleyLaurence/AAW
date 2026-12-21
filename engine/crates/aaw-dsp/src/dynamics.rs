@@ -1,5 +1,6 @@
 //! The compressor and the limiter.
 
+use crate::biquad::{butter, Cascade};
 use crate::envelope::Knob;
 use crate::gauge::{peak, Hopper};
 use crate::truepeak::{Between, REACH};
@@ -141,10 +142,14 @@ pub struct CompressorSettings {
     pub attack_ms: f64,
     pub release_ms: f64,
     pub knee_db: f64,
+    /// A second-order Butterworth highpass on what the detector hears.
+    pub detector_highpass_hz: Option<f64>,
 }
 
 /// Stereo-linked peak compressor: soft-knee static curve, release hold, attack
-/// pole. With a key, the key's level sets the reduction.
+/// pole. With a key, the key's level sets the reduction. The detector hears
+/// through its highpass when it has one; the mix blends the compressed signal
+/// with the input.
 #[derive(Clone, Debug)]
 pub struct Compressor {
     slope: f64,
@@ -153,17 +158,20 @@ pub struct Compressor {
     hold: ReleaseHold,
     /// The attack pole's state.
     z: f64,
+    detector: Option<Cascade>,
     pub threshold: Knob,
     pub makeup: Knob,
+    pub mix: Knob,
     thresholds: Vec<f64>,
     makeups: Vec<f64>,
+    mixes: Vec<f64>,
     pub reduction: Reductions,
     /// The hops its panel draws, when it is watched.
     pub hopper: Hopper,
 }
 
 impl Compressor {
-    pub fn new(s: CompressorSettings, threshold: Knob, makeup: Knob, rate: f64, max_block: usize) -> Compressor {
+    pub fn new(s: CompressorSettings, threshold: Knob, makeup: Knob, mix: Knob, rate: f64, max_block: usize) -> Compressor {
         let attack = s.attack_ms * rate / 1000.0;
         Compressor {
             slope: 1.0 - 1.0 / s.ratio,
@@ -171,10 +179,13 @@ impl Compressor {
             alpha: if attack > 0.0 { (-1.0 / attack).exp() } else { 0.0 },
             hold: ReleaseHold::new(s.release_ms * rate / 1000.0),
             z: 0.0,
+            detector: s.detector_highpass_hz.map(|hz| Cascade::new(butter(2, hz, true, rate))),
             threshold,
             makeup,
+            mix,
             thresholds: vec![0.0; max_block],
             makeups: vec![0.0; max_block],
+            mixes: vec![0.0; max_block],
             reduction: Reductions::default(),
             hopper: Hopper::default(),
         }
@@ -195,9 +206,13 @@ impl Compressor {
         let n = x.len();
         self.threshold.fill(clock.frame, clock.step, &mut self.thresholds[..n]);
         self.makeup.fill(clock.frame, clock.step, &mut self.makeups[..n]);
+        self.mix.fill(clock.frame, clock.step, &mut self.mixes[..n]);
         let watched = self.hopper.on(&clock);
         for i in 0..n {
-            let heard = key.map_or(x[i], |k| k[i]);
+            let mut heard = key.map_or(x[i], |k| k[i]);
+            if let Some(d) = &mut self.detector {
+                heard = d.tick(heard);
+            }
             let level = peak_db(heard);
             let mut reduction = self.hold.tick(self.curve(level, self.thresholds[i]));
             if self.alpha != 0.0 {
@@ -206,6 +221,10 @@ impl Compressor {
             }
             self.reduction.record(reduction, clock.frame + i as i64 * clock.step, &clock);
             let gain = 10f64.powf((self.makeups[i] - reduction) / 20.0);
+            // The input and the compressed signal summed, as one gain: the
+            // compressor has no latency. At 100 it is the gain exactly.
+            let mix = self.mixes[i] / 100.0;
+            let gain = 1.0 - mix + mix * gain;
             x[i] = [x[i][0] * gain, x[i][1] * gain];
             if watched {
                 self.hopper.add(peak(heard), peak(x[i]), reduction, self.thresholds[i]);
@@ -217,8 +236,12 @@ impl Compressor {
     pub fn take_over(&mut self, old: &Compressor) {
         self.hold.held = old.hold.held;
         self.z = old.z;
+        if let (Some(new), Some(was)) = (&mut self.detector, &old.detector) {
+            new.take_over(was);
+        }
         self.threshold.take_over(&old.threshold);
         self.makeup.take_over(&old.makeup);
+        self.mix.take_over(&old.mix);
     }
 }
 
@@ -388,16 +411,93 @@ mod tests {
 
     fn compressor(threshold: f64, ratio: f64, knee: f64, makeup: f64) -> Compressor {
         let settings = CompressorSettings {
+            detector_highpass_hz: None,
             ratio,
             attack_ms: 1.0,
             release_ms: 100.0,
             knee_db: knee,
         };
-        Compressor::new(settings, Knob::new(Param::fixed(threshold), 240), Knob::new(Param::fixed(makeup), 240), 48000.0, 4096)
+        Compressor::new(settings, Knob::new(Param::fixed(threshold), 240), Knob::new(Param::fixed(makeup), 240), Knob::new(Param::fixed(100.0), 240), 48000.0, 4096)
+    }
+
+    /// A -18 dB, 4:1 compressor with no knee, its detector highpass and mix.
+    fn parallel(detector_highpass_hz: Option<f64>, mix: f64) -> Compressor {
+        let settings = CompressorSettings {
+            detector_highpass_hz,
+            ratio: 4.0,
+            attack_ms: 1.0,
+            release_ms: 100.0,
+            knee_db: 0.0,
+        };
+        let fixed = |v| Knob::new(Param::fixed(v), 240);
+        Compressor::new(settings, fixed(-18.0), fixed(0.0), fixed(mix), 48000.0, 4096)
+    }
+
+    fn tone(hz: f64, amplitude: f64, n: usize) -> Vec<Frame> {
+        (0..n)
+            .map(|i| {
+                let x = amplitude * (2.0 * PI * hz * i as f64 / 48000.0).sin();
+                [x, x]
+            })
+            .collect()
+    }
+
+    fn run(c: &mut Compressor, x: &mut [Frame]) {
+        for chunk in x.chunks_mut(4096) {
+            c.process(chunk, None, clock());
+        }
     }
 
     fn peak(x: &[Frame]) -> f64 {
         x.iter().fold(0.0, |m, f| m.max(f[0].abs()).max(f[1].abs()))
+    }
+
+    #[test]
+    fn the_mix_blends_the_compressed_signal_with_the_input() {
+        // -6 dBFS, 12 dB over the threshold at 4:1: the compressed signal is
+        // at -15 dBFS.
+        let input = sine(0.5011872336272722, 48000);
+        let (dry, wet) = (0.5011872336272722, amplitude(-15.0));
+        for (mix, want) in [(100.0, wet), (50.0, 0.5 * dry + 0.5 * wet), (0.0, dry)] {
+            let mut x = input.clone();
+            let mut c = parallel(None, mix);
+            run(&mut c, &mut x);
+            let got = peak(&x[24000..]);
+            assert!((20.0 * (got / want).log10()).abs() < 0.1, "{mix}: {got} against {want}");
+            // The detector works the same whatever the mix.
+            assert!((c.reduction.whole.max - 9.0).abs() < 0.05, "{mix}");
+        }
+        // With nothing of the compressed signal, the input comes out as it was.
+        let mut x = input.clone();
+        run(&mut parallel(None, 0.0), &mut x);
+        assert_eq!(x, input);
+    }
+
+    #[test]
+    fn the_detector_highpass_lets_the_low_end_through_uncompressed() {
+        // A 40 Hz sine 12 dB over the threshold drives the compressor, a
+        // little under 9 dB as the release recovers between its peaks;
+        // through a 200 Hz highpass, 28 dB down, the detector hears it under.
+        for (hp, low, high) in [(None, 8.5, 9.05), (Some(200.0), 0.0, 0.01)] {
+            let mut x = tone(40.0, 0.5011872336272722, 96000);
+            let mut c = parallel(hp, 100.0);
+            run(&mut c, &mut x);
+            let max = c.reduction.whole.max;
+            assert!((low..=high).contains(&max), "{hp:?}: {max}");
+        }
+        // A 997 Hz sine passes the highpass and, once the filter has settled
+        // from the sine's abrupt start, is compressed as before.
+        let [mut a, mut b] = [0, 1].map(|_| sine(0.5011872336272722, 48000));
+        run(&mut parallel(None, 100.0), &mut a);
+        run(&mut parallel(Some(200.0), 100.0), &mut b);
+        let db = 20.0 * (peak(&b[24000..]) / peak(&a[24000..])).log10();
+        assert!(db.abs() < 0.01, "{db}");
+        // The audio itself is not filtered: the 40 Hz sine under the
+        // threshold comes out at its level.
+        let quiet = tone(40.0, 0.05, 48000);
+        let mut y = quiet.clone();
+        run(&mut parallel(Some(200.0), 100.0), &mut y);
+        assert_eq!(y, quiet);
     }
 
     fn amplitude(db: f64) -> f64 {

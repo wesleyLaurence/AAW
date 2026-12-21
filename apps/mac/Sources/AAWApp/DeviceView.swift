@@ -873,7 +873,7 @@ private struct DevicePanel: View {
     private var panelWidth: CGFloat {
         switch effect.kind {
         case "eq": EqPanel.width
-        case "compressor": 420
+        case "compressor": 420 + Self.width - 12
         case _ where Self.metered.contains(effect.kind): Self.width + 50
         default: Self.width
         }
@@ -881,8 +881,22 @@ private struct DevicePanel: View {
 
     /// The effect's fields a row each, with the marks that automate them.
     private var fields: some View {
+        rows(effect.fields)
+    }
+
+    /// A compressor's fields in two columns, the second from its detector's
+    /// highpass on, so all of them fit the shortest panel.
+    private var compressorFields: some View {
+        let split = effect.fields.firstIndex { $0.name == "detector_highpass_hz" } ?? effect.fields.count
+        return HStack(alignment: .top, spacing: 0) {
+            rows(Array(effect.fields[..<split])).frame(width: Self.width - 12)
+            rows(Array(effect.fields[split...])).frame(width: Self.width - 12)
+        }
+    }
+
+    private func rows(_ shown: [FieldView]) -> some View {
         VStack(spacing: 3) {
-            ForEach(effect.fields, id: \.name) { field in
+            ForEach(shown, id: \.name) { field in
                 HStack(spacing: 4) {
                     Text(field.label)
                         .font(.system(size: 10))
@@ -974,7 +988,7 @@ private struct DevicePanel: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding([.leading, .vertical], 6)
                             .help("What reaches the compressor, filled, what leaves it as a line over that, and what it takes off from the top; drag the threshold's line up and down. The meter's number is the most taken off since a click or a play.")
-                        fields.frame(width: Self.width - 12)
+                        compressorFields
                     }
                 } else if Self.metered.contains(effect.kind) {
                     HStack(alignment: .top, spacing: 0) {

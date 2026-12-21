@@ -2664,6 +2664,11 @@ pub struct Compressor {
     pub release_ms: f64,
     pub knee_db: f64,
     pub makeup_db: f64,
+    /// A highpass on what the detector hears, the key or the input: the low
+    /// end then drives the reduction less.
+    pub detector_highpass_hz: Option<f64>,
+    /// The compressed signal against the input, for parallel compression.
+    pub mix_percent: f64,
     pub sidechain: Option<String>,
     pub bypass: bool,
 }
@@ -3139,7 +3144,7 @@ impl Effect {
             "eq" => &["type", "id", "output_db", "bands", "bypass"],
             "compressor" => &[
                 "type", "id", "threshold_db", "ratio", "attack_ms", "release_ms", "knee_db",
-                "makeup_db", "sidechain", "bypass",
+                "makeup_db", "detector_highpass_hz", "mix_percent", "sidechain", "bypass",
             ],
             "limiter" => &["type", "id", "ceiling_db", "release_ms", "lookahead_ms", "true_peak", "bypass"],
             "clipper" => &["type", "id", "ceiling_db", "drive_db", "knee_db", "oversample", "bypass"],
@@ -3208,6 +3213,10 @@ impl Effect {
                 let release_ms = float(ctx, "release_ms", 120.0, Bounds::ge_le("1", "5000"));
                 let knee_db = float(ctx, "knee_db", 6.0, Bounds::ge_le("0", "24"));
                 let makeup_db = float(ctx, "makeup_db", 0.0, Bounds::ge_le("-24", "24"));
+                let detector_highpass_hz = f.opt(ctx, "detector_highpass_hz", None, |c, x| {
+                    v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "500")))
+                });
+                let mix_percent = float(ctx, "mix_percent", 100.0, Bounds::ge_le("0", "100"));
                 let sidechain = f.opt(ctx, "sidechain", None, opt_string);
                 let bypass = f.opt(ctx, "bypass", false, v::boolean);
                 (|| {
@@ -3219,6 +3228,8 @@ impl Effect {
                         release_ms: release_ms?,
                         knee_db: knee_db?,
                         makeup_db: makeup_db?,
+                        detector_highpass_hz: detector_highpass_hz?,
+                        mix_percent: mix_percent?,
                         sidechain: sidechain?,
                         bypass: bypass?,
                     }))
@@ -3504,6 +3515,8 @@ impl Effect {
                 o.float("release_ms", e.release_ms, 120.0);
                 o.float("knee_db", e.knee_db, 6.0);
                 o.float("makeup_db", e.makeup_db, 0.0);
+                o.opt("detector_highpass_hz", e.detector_highpass_hz.map(Value::Float));
+                o.float("mix_percent", e.mix_percent, 100.0);
                 o.opt("sidechain", opt_str(&e.sidechain));
             }
             Effect::Limiter(e) => {

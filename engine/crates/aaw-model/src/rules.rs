@@ -569,7 +569,7 @@ pub fn effect_params(kind: &str) -> &'static [(&'static str, Domain)] {
     match kind {
         "filter" => &[("cutoff_hz", Domain::Log)],
         "eq" => &[("output_db", Domain::Linear)],
-        "compressor" => &[("threshold_db", Domain::Linear), ("makeup_db", Domain::Linear)],
+        "compressor" => &[("threshold_db", Domain::Linear), ("makeup_db", Domain::Linear), ("mix_percent", Domain::Linear)],
         "clipper" => &[("ceiling_db", Domain::Linear), ("drive_db", Domain::Linear), ("knee_db", Domain::Linear)],
         "delay" => &[("feedback_percent", Domain::Linear), ("mix_percent", Domain::Linear)],
         "reverb" => &[("mix_percent", Domain::Linear)],
