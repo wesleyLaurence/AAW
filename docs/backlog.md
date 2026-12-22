@@ -206,9 +206,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- The limiter oversampled, 8× or more, as the clipper is, so it holds the
-  level between samples without the true-peak stage the book says changes
-  the sound, at the book's −0.3 dBFS.
 - Returns inside groups, or sends that follow a group's fader: turning the
   vocals down turns their reverb down with them, and an `all` group carries
   everything to the master.
