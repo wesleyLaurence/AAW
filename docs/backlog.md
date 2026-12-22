@@ -206,10 +206,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- A de-esser: the band, a threshold or range, split-band or wideband, and a
-  switch to hear the key. The person's mix skill, from *Zen & the Art of
-  Mixing*, de-esses every vocal; a compressor keyed by an EQ'd copy of the
-  vocal, its stand-in, ducks all of it, not only the top.
 - Returns inside groups, or sends that follow a group's fader: turning the
   vocals down turns their reverb down with them, and an `all` group carries
   everything to the master.

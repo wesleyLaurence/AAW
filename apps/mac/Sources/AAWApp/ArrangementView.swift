@@ -576,7 +576,7 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
     // MARK: Revisions
 
     private static func chain(_ effects: [EffectView]) -> String {
-        effects.filter { !$0.bypass }.map(\.kind).joined(separator: " · ")
+        effects.filter { !$0.bypass }.map { AgentMentions.readable($0.kind) }.joined(separator: " · ")
     }
 
     /// The clips whose place the person holds in a drag.

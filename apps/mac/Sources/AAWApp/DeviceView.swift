@@ -305,9 +305,11 @@ struct DeviceView: View {
     }
 }
 
-/// An effect type or a choice as a person reads it: `low_shelf` is "Low shelf".
+/// An effect type or a choice as a person reads it: `low_shelf` is "Low shelf",
+/// `de_esser` "De-esser".
 func readable(_ name: String) -> String {
     if name == Browser.drumRackKind { return "Drum Rack" }
+    if name == "de_esser" { return "De-esser" }
     let words = name.replacingOccurrences(of: "_", with: " ")
     return words.prefix(1).uppercased() + words.dropFirst()
 }
@@ -846,8 +848,8 @@ private struct DevicePanel: View {
         .frame(width: Self.folded, height: height, alignment: .top)
         .background(Color(nsColor: selected ? Theme.gray(0.3) : Theme.gray(0.24)))
         .overlay(alignment: .trailing) {
-            // A folded compressor, limiter or clipper keeps a bar of what it takes off.
-            if !effect.bypass, effect.kind == "compressor" || Self.metered.contains(effect.kind) {
+            // A folded compressor, limiter, clipper or de-esser keeps a bar of what it takes off.
+            if !effect.bypass, effect.kind == "compressor" || DynamicsLayout.metered.contains(effect.kind) {
                 DynamicsDrawing(model: model, effect: effect, style: .strip)
                     .frame(width: 3)
                     .padding(.top, 24)
@@ -867,14 +869,11 @@ private struct DevicePanel: View {
         .help("\(title), folded: click to open it out")
     }
 
-    /// The effects whose reduction a meter beside their fields shows.
-    static let metered: Set<String> = ["limiter", "clipper"]
-
     private var panelWidth: CGFloat {
         switch effect.kind {
         case "eq": EqPanel.width
         case "compressor": 420 + Self.width - 12
-        case _ where Self.metered.contains(effect.kind): Self.width + 50
+        case _ where DynamicsLayout.metered.contains(effect.kind): Self.width + 50
         default: Self.width
         }
     }
@@ -990,14 +989,16 @@ private struct DevicePanel: View {
                             .help("What reaches the compressor, filled, what leaves it as a line over that, and what it takes off from the top; drag the threshold's line up and down. The meter's number is the most taken off since a click or a play.")
                         compressorFields
                     }
-                } else if Self.metered.contains(effect.kind) {
+                } else if DynamicsLayout.metered.contains(effect.kind) {
                     HStack(alignment: .top, spacing: 0) {
                         fields
                         DynamicsDrawing(model: model, effect: effect, style: .meter)
                             .frame(width: 44)
                             .frame(maxHeight: .infinity)
                             .padding([.trailing, .vertical], 6)
-                            .help("The level reaching it, with its ceiling marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play")
+                            .help(effect.kind == "de_esser"
+                                ? "What its detector hears over its frequency, with the threshold marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play"
+                                : "The level reaching it, with its ceiling marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play")
                     }
                 } else {
                     fields

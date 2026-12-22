@@ -2,7 +2,7 @@ import AAWCore
 import AppKit
 import SwiftUI
 
-/// A compressor's, a limiter's or a clipper's work drawn while the song
+/// A compressor's, a limiter's, a clipper's or a de-esser's work drawn while the song
 /// plays, in SwiftUI.
 struct DynamicsDrawing: NSViewRepresentable {
     let model: SongModel
@@ -18,12 +18,13 @@ struct DynamicsDrawing: NSViewRepresentable {
     }
 }
 
-/// What a compressor, a limiter or a clipper took off, read from the audio
+/// What a compressor, a limiter, a clipper or a de-esser took off, read from the audio
 /// thread each frame drawn while it shows. As a compressor's display: the
 /// last seconds of the level reaching it, filled, the level leaving it over
 /// that as a line, and the reduction hanging from the top, with the threshold as a
-/// line dragged up and down, and a meter at the right. As a limiter's or a
-/// clipper's meter: the level reaching it with its ceiling marked and the
+/// line dragged up and down, and a meter at the right. As a limiter's, a
+/// clipper's or a de-esser's meter: the level reaching it with its ceiling
+/// marked (a de-esser's: what its detector hears, with its threshold) and the
 /// reduction falling from the top beside it. As a folded device's strip: a
 /// thin reduction bar. A meter's number is the most taken off since a
 /// click on it or since the song was played from a stop. While stopped the
@@ -257,7 +258,8 @@ final class DynamicsView: NSView {
         shape.fill()
     }
 
-    /// The level reaching a limiter or a clipper with its ceiling marked,
+    /// The level reaching a limiter or a clipper with its ceiling marked, or
+    /// what a de-esser's detector hears with its threshold marked,
     /// the reduction beside it, and the most taken off under both.
     private func drawMeter(_ context: CGContext) {
         background()

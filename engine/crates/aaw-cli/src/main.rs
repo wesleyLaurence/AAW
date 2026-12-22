@@ -251,7 +251,7 @@ enum Top {
     Reference(Forwarded),
     /// Measure a saved render or WAV; writes analysis JSON and images. With
     /// --section ID, one section with its third octaves, resonances, hits
-    /// and what each compressor, limiter and clipper took off; with
+    /// and what each compressor, limiter, clipper and de-esser took off; with
     /// --overlap A B, two of its stems by band and section; with
     /// --write-translation, the mix in mono and through a small speaker's
     /// band as two files to hear (daw describe listen).
@@ -1843,10 +1843,15 @@ fn clip_help() -> String {
     )
 }
 
+/// The schema's model of an effect type: `de_esser` is `DeEsser`.
+fn model_of(kind: &str) -> String {
+    kind.split('_').map(|w| format!("{}{}", w[..1].to_ascii_uppercase(), &w[1..])).collect()
+}
+
 fn effect_help() -> String {
     let mut out = String::from("Each type, with the fields it takes; --type is required:\n");
     for kind in aaw_model::EFFECT_TYPES {
-        let model = format!("{}{}", kind[..1].to_ascii_uppercase(), &kind[1..]);
+        let model = model_of(kind);
         out.push_str(&format!("{kind}\n{}", takes(&model, &["type"])));
         if kind == "eq" {
             out.push_str(&flag_line("bands", "a JSON list of bands, each:"));
@@ -1857,7 +1862,7 @@ fn effect_help() -> String {
     }
     out.push_str("MIDI effects, on a MIDI track (tracks.T) before its instrument, under midi_effects:\n");
     for kind in aaw_model::MIDI_EFFECT_TYPES {
-        let model = format!("{}{}", kind[..1].to_ascii_uppercase(), &kind[1..]);
+        let model = model_of(kind);
         out.push_str(&format!("{kind}\n{}", takes(&model, &["type"])));
     }
     out.push_str("A plugin, a device of your own, by its slug: --type SLUG, with --FIELD VALUE for its manifest's fields; daw plugin list shows them.\n");

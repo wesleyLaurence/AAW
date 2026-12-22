@@ -43,7 +43,7 @@ const RECIPES: &[Recipe] = &[
             ("daw batch song chords.json", "Runs the commands of the file below as one undo step: a pad track with chords."),
             ("daw effect add song master --type limiter", "A limiter on the master holds the render under full scale."),
             ("daw render song", "Renders the mix and each track's stem under song/renders. The reply has the mix's peak and loudness."),
-            ("daw listen song/renders/latest.json", "Measures the render: loudness, spectrum, each track's resonances, where two tracks overlap, what the mix loses in mono and on a small speaker, how hard each track's hits land, what each compressor, limiter and clipper took off, and pictures to look at (daw describe listen). It measures; it does not hear for you."),
+            ("daw listen song/renders/latest.json", "Measures the render: loudness, spectrum, each track's resonances, where two tracks overlap, what the mix loses in mono and on a small speaker, how hard each track's hits land, what each compressor, limiter, clipper and de-esser took off, and pictures to look at (daw describe listen). It measures; it does not hear for you."),
         ],
         batch: Some(chords),
         semantics: &[

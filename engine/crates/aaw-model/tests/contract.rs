@@ -26,6 +26,7 @@ tracks:
       - {type: compressor, threshold_db: -20}
       - {type: limiter}
       - {type: clipper}
+      - {type: de_esser}
       - {type: delay, time_beats: 1}
       - {type: reverb}
       - {type: chorus}

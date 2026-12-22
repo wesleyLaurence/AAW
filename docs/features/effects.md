@@ -61,6 +61,7 @@ render with and without it and use `daw compare`.
 | `compressor` | `threshold_db`, `ratio` 1–20, `attack_ms`, `release_ms`, `knee_db`, `makeup_db`, `detector_highpass_hz` 20–500 or left out, `mix_percent`, `sidechain` ([compressor-mix-and-detector.md](compressor-mix-and-detector.md)) |
 | `limiter` | `ceiling_db` −24…−0.1, `release_ms`, `lookahead_ms` 0.5–20, `true_peak` ([true-peak-limiter.md](true-peak-limiter.md)) |
 | `clipper` | `ceiling_db` −60…24, `drive_db` 0–36, `knee_db` 0–24, `oversample` 1/2/4 ([clipper.md](clipper.md)) |
+| `de_esser` | `frequency_hz` 2000–16000 (6000 unless given), `threshold_db` −60…0 (−30), `range_db` 0–24 (6), `mode` split/wide, `listen` ([de-esser.md](de-esser.md)) |
 | `delay` | `time_beats` (0–16, fractions allowed), `feedback_percent` 0–95, `lowcut_hz`, `highcut_hz`, `ping_pong`, `mix_percent` |
 | `reverb` | `decay_seconds` 0.1–12, `predelay_ms` 0–250, `damping_hz` 500–20000, `lowcut_hz` 20–2000, `width_percent`, `mix_percent`, `seed` |
 | `chorus` | `rate_hz` 0.05–10, `depth_ms` 0–20, `delay_ms` 1–40, `mix_percent` (50 unless given) |
@@ -119,6 +120,15 @@ render with and without it and use `daw compare`.
   compensates as it does the limiter's look-ahead, and a last clip at the
   song's rate holds the ceiling. Its ceiling goes over full scale, since it
   is set against the level that reaches it. See [clipper.md](clipper.md).
+- **de_esser**: added December 21, 2026. Its detector hears the signal over
+  `frequency_hz` through a 24 dB per octave highpass, the compressor's
+  stereo-linked sample-peak detector with a 1 ms attack and a 30 ms release,
+  and what passes `threshold_db` is taken off, by `range_db` at most, so the
+  band is held at the threshold. `split` turns the top alone down, as a high
+  shelf whose middle is `frequency_hz`; `wide` turns the whole signal down.
+  `listen` plays what the detector hears. No latency; a band that stays under
+  the threshold passes bit-identical. `threshold_db` and `range_db` can be
+  automated. See [de-esser.md](de-esser.md).
 - **delay**: feedback delay synced to the session tempo. `time_beats` is the
   spacing of the echoes in quarter-note beats (`3/4` is a dotted eighth) and must
   come to between 1 ms and 10 s at the session tempo. Each repeat is

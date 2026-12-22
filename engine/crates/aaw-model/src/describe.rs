@@ -176,6 +176,17 @@ const CLIPPER: &[Field] = &[
     },
 ];
 
+/// A de-esser's fields. Its frequency tunes its filters, and its mode and
+/// listening switch change what comes out, so a playing song fades through a
+/// change of any of them.
+const DE_ESSER: &[Field] = &[
+    structural(log(number("frequency_hz", "Frequency", 2000.0, 16000.0, 6000.0, "Hz"))),
+    number("threshold_db", "Threshold", -60.0, 0.0, -30.0, "dB"),
+    number("range_db", "Range", 0.0, 24.0, 6.0, "dB"),
+    choice("mode", "Mode", &crate::schema::DeEsserMode::NAMES, Initial::Text("split")),
+    flag("listen", "Listen", false),
+];
+
 const DELAY: &[Field] = &[
     Field {
         kind: Kind::Beats,
@@ -426,6 +437,7 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "compressor" => COMPRESSOR,
         "limiter" => LIMITER,
         "clipper" => CLIPPER,
+        "de_esser" => DE_ESSER,
         "delay" => DELAY,
         "reverb" => REVERB,
         "chorus" => CHORUS,

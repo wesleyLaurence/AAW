@@ -1203,7 +1203,7 @@ fn chain(
         match (taps, effect) {
             (Some(owner), Effect::Eq(_)) => plan.tap = Some(cache.taps.get(owner, flat)),
             (Some(owner), Effect::Analyzer(_)) => plan.ring = Some(cache.taps.ring(owner, flat)),
-            (Some(owner), Effect::Compressor(_) | Effect::Limiter(_) | Effect::Clipper(_)) => plan.gauge = Some(cache.taps.gauge(owner, flat)),
+            (Some(owner), Effect::Compressor(_) | Effect::Limiter(_) | Effect::Clipper(_) | Effect::DeEsser(_)) => plan.gauge = Some(cache.taps.gauge(owner, flat)),
             _ => {}
         }
         out.effects.push((effect.kind(), Some(out.devices.len())));

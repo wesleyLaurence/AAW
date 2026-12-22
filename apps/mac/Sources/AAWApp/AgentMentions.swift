@@ -328,6 +328,7 @@ enum AgentMentions {
         switch kind {
         case "synth": "Synth"
         case "sampler": "Sampler"
+        case "de_esser": "de-esser"
         default: kind.replacingOccurrences(of: "_", with: " ")
         }
     }

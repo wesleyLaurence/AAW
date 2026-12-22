@@ -118,6 +118,8 @@ stream is cut into blocks, and processing never allocates.
   compressor, the look-ahead limiter and the tempo-synced delay. The clipper
   (`clipper.rs`) is the engine's own: a curve under a ceiling, run at up to
   four times the rate with only what it takes off lowpassed back. So is the
+  de-esser (`dynamics.rs`): the compressor's detector on a band over a
+  frequency, turning a moving high shelf down. So is the
   limiter's `true_peak` (`truepeak.rs`): the level between the samples as a
   render's report estimates it, through the filter of `resample_poly(x, 4,
   1)` a frame at a time, with the limiter's window 19 frames longer so that
