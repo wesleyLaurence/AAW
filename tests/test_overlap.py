@@ -157,6 +157,28 @@ def test_a_bass_keyed_by_the_kick_overlaps_it_less(tmp_path):
     assert back["delta"] == pytest.approx(-row["delta"], abs=1e-3)
 
 
+def test_a_return_in_a_group_is_part_of_the_group(tmp_path):
+    folder = song(
+        tmp_path,
+        {"kick": hits(60, decay=6, amp=0.3), "tom": hits(66, decay=6, amp=0.3), "lead": tone(2000, 1, 8, amp=0.1)},
+        groups=[{"id": "drums"}],
+        returns=[{"id": "room", "group": "drums", "effects": [{"type": "delay", "time_beats": "1/16", "feedback_percent": 0}]}],
+        tracks={
+            "kick": {"group": "drums"},
+            "tom": {"group": "drums"},
+            "lead": {"sends": [{"to": "room", "gain_db": 0}]},
+        },
+    )
+    report, _, grid, *_ = measured(folder)
+    # The drums' stem holds the room, and so the lead that feeds it.
+    assert grid.related("drums", "room") and grid.related("lead", "drums") and grid.related("lead", "room")
+    assert not grid.related("room", "kick")
+    # The room's sound is in the drums' stem, so it does not sum again.
+    assert grid.summing == {"drums", "lead"}
+    mix = sf.read(folder / "mix.wav", always_2d=True)[0]
+    assert grid.summed() == pytest.approx(grid.cells(mix), rel=1e-3, abs=1e-12)
+
+
 def test_a_group_and_a_return_are_not_set_against_their_own_tracks(tmp_path):
     folder = song(
         tmp_path,
