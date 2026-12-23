@@ -3506,6 +3506,30 @@ fn a_group_of_groups_is_a_row_over_their_rows() {
 }
 
 #[test]
+fn a_return_s_output_goes_into_a_group_and_back_to_the_master() {
+    let (_dir, _path, song, seen) = open();
+    transport(&seen);
+    let start = song.arrangement();
+    let group = song.edit(Edit::GroupAdd { tracks: vec![start.tracks[0].key], groups: vec![] }, None).unwrap()[0];
+    update(&seen);
+    let bus = song.edit(Edit::ReturnAdd { index: 0 }, None).unwrap()[0];
+    let u = update(&seen);
+    let id = u.arrangement.returns.iter().find(|r| r.key == bus).unwrap().id.clone();
+    assert_eq!(u.arrangement.returns.iter().find(|r| r.key == bus).unwrap().group, None);
+    song.edit(Edit::ReturnGroup { bus, group: Some(group) }, None).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, format!("Send {id} into group group-1"));
+    assert_eq!(u.arrangement.returns.iter().find(|r| r.key == bus).unwrap().group, Some(group));
+    // A group that sends to it would bring its sound back to it.
+    let e = song.edit(Edit::Send { row: Row::Group { key: group }, to: id.clone(), db: -10.0 }, None).unwrap_err();
+    assert!(e.to_string().contains("its sound would come back to it"), "{e}");
+    song.edit(Edit::ReturnGroup { bus, group: None }, None).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, format!("Send {id} to the master instead of group group-1"));
+    assert_eq!(u.arrangement.returns.iter().find(|r| r.key == bus).unwrap().group, None);
+}
+
+#[test]
 fn a_tracks_input_is_set_from_the_header_and_the_arm_is_shared_transport_state() {
     use aaw_ffi::edits::InputChoice;
     let (_dir, path, song, seen) = open_audio();

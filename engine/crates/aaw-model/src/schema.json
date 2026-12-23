@@ -2125,6 +2125,20 @@
           "title": "Mute",
           "type": "boolean"
         },
+        "group": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The group this return's output goes into instead of the master sum, one of groups[]; not a group that sends to it, nor one under it.",
+          "title": "Group"
+        },
         "effects": {
           "items": {
             "discriminator": {

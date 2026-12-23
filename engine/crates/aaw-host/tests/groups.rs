@@ -236,3 +236,32 @@ fn a_group_moved_takes_its_tracks_and_nests_or_leaves() {
     let e = edit(&mut s, json!({"op": "group.move", "group": "kit", "index": 9})).unwrap_err();
     assert!(e.contains("past the end"), "{e}");
 }
+
+#[test]
+fn a_return_goes_into_a_group_and_follows_it() {
+    let (_d, mut s) = open();
+    edit(&mut s, json!({"op": "group.add", "id": "kit", "tracks": ["drums"]})).unwrap();
+    edit(&mut s, json!({"op": "group.add", "id": "all", "groups": ["kit"]})).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "returns.plate.group", "value": "kit"})).unwrap();
+    assert_eq!(get(&s, "returns.plate.group"), json!("kit"));
+    let summary = s.inspect();
+    assert_eq!(summary["groups"][0]["returns"], json!(["plate"]));
+    assert_eq!(summary["returns"][0]["group"], json!("kit"));
+    // A group that sends to it, or one around it that does, would bring its
+    // sound back to it.
+    let e = edit(&mut s, json!({"op": "send.set", "track": "kit", "to": "plate", "gain_db": -10})).unwrap_err();
+    assert!(e.contains("plate: its sound would come back to it: plate is in kit, kit sends to plate"), "{e}");
+    let e = edit(&mut s, json!({"op": "send.set", "track": "all", "to": "plate", "gain_db": -10})).unwrap_err();
+    assert!(e.contains("plate is in kit, kit is in all, all sends to plate"), "{e}");
+    let e = edit(&mut s, json!({"op": "set", "path": "returns.plate.group", "value": "nope"})).unwrap_err();
+    assert!(e.contains("plate: unknown group nope"), "{e}");
+    // A renamed group keeps it; a removed one leaves it on its own group,
+    // then on the master.
+    edit(&mut s, json!({"op": "group.rename", "group": "kit", "to": "drumbus"})).unwrap();
+    assert_eq!(get(&s, "returns.plate.group"), json!("drumbus"));
+    edit(&mut s, json!({"op": "group.remove", "group": "drumbus"})).unwrap();
+    assert_eq!(get(&s, "returns.plate.group"), json!("all"));
+    edit(&mut s, json!({"op": "group.remove", "group": "all"})).unwrap();
+    assert_eq!(get(&s, "returns.plate.group"), json!(null));
+    edit(&mut s, json!({"op": "set", "path": "returns.plate.group", "value": "nope"})).unwrap_err();
+}

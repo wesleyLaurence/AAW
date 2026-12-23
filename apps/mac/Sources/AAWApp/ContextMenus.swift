@@ -14,6 +14,9 @@ public enum ContextMenu {
         case group, ungroup, leaveGroup
         /// Move to Group ▸ a group of the song.
         case moveToGroup(UInt64)
+        /// Output ▸ on a return: a group of the song its sound goes into,
+        /// or with none the master.
+        case output(UInt64?)
         /// Where a track records from, chosen in the Input submenu: a device
         /// and its channels, a track, a group, the mix, or nothing.
         case input(InputChoice?)
@@ -137,6 +140,19 @@ public enum ContextMenu {
         return items
     }
 
+    /// The Output submenu of a return: the master, then the song's groups
+    /// set in as they are in the arrangement, the one its sound goes into
+    /// checked. A group that sends to it, or is in one that does, cannot
+    /// take it, since its sound would come back to it (`enabled` false).
+    public static func outputs(_ choices: [(key: UInt64, name: String, depth: Int, enabled: Bool)], current: UInt64?) -> [Item<RowAction>] {
+        var items = [Item<RowAction>(title: "Master", action: .output(nil), checked: current == nil)]
+        if !choices.isEmpty { items.append(.separator) }
+        items += choices.map {
+            Item<RowAction>(title: $0.name, action: .output($0.key), enabled: $0.enabled, checked: $0.key == current, indent: $0.depth)
+        }
+        return items
+    }
+
     /// The Color submenu: `none` first, the item that takes the own color
     /// away, then a swatch for each color of the song's palette, in its
     /// order. What is colored has the colors `chosen`, nil for one without
@@ -160,11 +176,12 @@ public enum ContextMenu {
     /// or Unfreeze Track while it is frozen (`frozen`). Every row but the
     /// master offers Color with the `colors` submenu, when given. A group
     /// offers Apply Group Color to Tracks after it, which can be chosen
-    /// while it has tracks under it (`hasTracks`).
+    /// while it has tracks under it (`hasTracks`). A return offers Output
+    /// with the `outputs` submenu, when given.
     public static func row(kind: HeaderLayout.Kind, muted: Bool, soloed: Bool, automationShown: Bool, grouped: Bool = false,
                            inputs: [Item<RowAction>]? = nil, frozen: Bool = false,
                            groups: [Item<RowAction>]? = nil, colors: [Item<RowAction>]? = nil,
-                           hasTracks: Bool = true) -> [Item<RowAction>] {
+                           hasTracks: Bool = true, outputs: [Item<RowAction>]? = nil) -> [Item<RowAction>] {
         var items: [Item<RowAction>] = []
         if kind != .master {
             items.append(Item(title: "Rename", action: .rename, key: "r"))
@@ -211,6 +228,10 @@ public enum ContextMenu {
             items.append(Item(title: "Add Track", action: .addTrack, key: "t"))
             items.append(Item(title: "Add MIDI Track", action: .addMIDITrack, key: "T"))
             items.append(Item(title: "Add Return", action: .addReturn, key: "t"))
+            if kind == .bus, let outputs {
+                items.append(.separator)
+                items.append(Item(title: "Output", action: .output(nil), children: outputs))
+            }
         }
         if kind != .master {
             items.append(.separator)

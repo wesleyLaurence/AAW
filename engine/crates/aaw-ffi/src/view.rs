@@ -613,6 +613,8 @@ pub struct ReturnView {
     pub gain_db: f64,
     pub pan: f64,
     pub mute: bool,
+    /// The key of the group its output goes into; None for the master.
+    pub group: Option<u64>,
     pub effects: Vec<EffectView>,
     pub lanes: Vec<LaneView>,
     pub lane_targets: Vec<LaneTarget>,
@@ -1829,6 +1831,7 @@ pub fn arrangement(doc: &Doc, revision: u64, files: &Files, directory: &Path) ->
                 gain_db: r.gain_db,
                 pan: r.pan,
                 mute: r.mute,
+                group: r.group.as_deref().and_then(|g| p.groups.iter().position(|x| x.id == g)).map(|i| handle(items(&tree, "groups"), i)),
                 effects,
                 lanes,
                 lane_targets,

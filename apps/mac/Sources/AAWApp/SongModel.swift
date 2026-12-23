@@ -1649,6 +1649,26 @@ public final class SongModel {
         }
     }
 
+    /// The groups a return's sound can go into, set in as they are in the
+    /// arrangement: not one that sends to it or is in one that does, since
+    /// its sound would come back to it.
+    func outputChoices(for bus: UInt64) -> [(key: UInt64, name: String, depth: Int, enabled: Bool)] {
+        guard let id = arrangement.returns.first(where: { $0.key == bus })?.id else { return [] }
+        let sends = { (key: UInt64) in self.arrangement.groups.first { $0.key == key }?.sends.contains { $0.to == id } ?? false }
+        return groupChoices(for: .bus(bus)).map { choice in
+            // The group and those it is in.
+            var over: [UInt64] = [choice.key]
+            while let up = arrangement.groups.first(where: { $0.key == over.last })?.group, !over.contains(up) { over.append(up) }
+            return (choice.key, choice.name, choice.depth, !over.contains(where: sends))
+        }
+    }
+
+    /// Sends a return's sound into a group, or with none to the master.
+    func setOutput(bus: UInt64, group: UInt64?) {
+        guard arrangement.returns.first(where: { $0.key == bus })?.group != group else { return }
+        edit(.returnGroup(bus: bus, group: group))
+    }
+
     /// Moves a track or a group into a group, after its last track.
     func moveToGroup(_ row: RowID, group: UInt64) {
         switch row {

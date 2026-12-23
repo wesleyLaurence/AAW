@@ -4213,12 +4213,15 @@ pub struct Return {
     pub gain_db: f64,
     pub pan: f64,
     pub mute: bool,
+    /// The group this return's output goes into instead of the master sum,
+    /// one of `groups[]`; None for a return that goes to the master.
+    pub group: Option<String>,
     pub effects: Vec<Effect>,
     pub automation: Vec<Lane>,
 }
 
 impl Return {
-    const FIELDS: &'static [&'static str] = &["id", "name", "color", "gain_db", "pan", "mute", "effects", "automation"];
+    const FIELDS: &'static [&'static str] = &["id", "name", "color", "gain_db", "pan", "mute", "group", "effects", "automation"];
 
     fn validate(ctx: &mut Ctx, x: &Value) -> Option<Return> {
         let f = Fields::of(ctx, x, "Return", Self::FIELDS)?;
@@ -4229,6 +4232,7 @@ impl Return {
         let gain_db = f.opt(ctx, "gain_db", 0.0, |c, x| v::float(c, x, Bounds::ge_le("-96", "24")));
         let pan = f.opt(ctx, "pan", 0.0, |c, x| v::float(c, x, Bounds::ge_le("-1", "1")));
         let mute = f.opt(ctx, "mute", false, v::boolean);
+        let group = f.opt(ctx, "group", None, opt_id);
         let effects = effects_field(ctx, &f);
         let automation = automation_field(ctx, &f);
         f.finish(ctx);
@@ -4242,6 +4246,7 @@ impl Return {
             gain_db: gain_db?,
             pan: pan?,
             mute: mute?,
+            group: group?,
             effects: effects?,
             automation: automation?,
         })
@@ -4259,6 +4264,7 @@ impl Return {
         o.float("gain_db", self.gain_db, 0.0);
         o.float("pan", self.pan, 0.0);
         o.bool("mute", self.mute, false);
+        o.opt("group", self.group.as_ref().map(|g| Value::str(g)));
         o.coll("effects", list(&self.effects, saved, Effect::dump));
         o.coll("automation", list(&self.automation, saved, Lane::dump));
         o.done()
@@ -4518,6 +4524,51 @@ pub struct Project {
     pub sections: Vec<Section>,
     pub markers: Vec<Marker>,
     pub master: Master,
+}
+
+/// A group, or a return in a group, by its place in the lists given to
+/// `stage_order`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stage {
+    Group(usize),
+    Return(usize),
+}
+
+/// The order groups and the returns in them are mixed in: a return after
+/// the groups that send to it, a group after the groups and returns in it;
+/// otherwise in the order given, which has every group after the groups in
+/// it, as `Project::group_order` gives them. A return whose group is not
+/// among them goes to the master and is not a stage.
+pub fn stage_order(groups: &[&Group], returns: &[&Return]) -> Vec<Stage> {
+    let grouped = |r: &Return| r.group.as_deref().is_some_and(|g| groups.iter().any(|x| x.id == g));
+    let nodes: Vec<Stage> = (0..groups.len())
+        .map(Stage::Group)
+        .chain(returns.iter().enumerate().filter(|(_, r)| grouped(r)).map(|(i, _)| Stage::Return(i)))
+        .collect();
+    // What must be mixed before a stage.
+    let before = |n: Stage| -> Vec<Stage> {
+        match n {
+            Stage::Group(i) => {
+                let id = groups[i].id.as_str();
+                let inner = groups.iter().enumerate().filter(|(_, c)| c.group.as_deref() == Some(id)).map(|(c, _)| Stage::Group(c));
+                let into = returns.iter().enumerate().filter(|(_, r)| r.group.as_deref() == Some(id)).map(|(r, _)| Stage::Return(r));
+                inner.chain(into).collect()
+            }
+            Stage::Return(i) => {
+                let id = returns[i].id.as_str();
+                groups.iter().enumerate().filter(|(_, g)| g.sends.iter().any(|s| s.to == id)).map(|(g, _)| Stage::Group(g)).collect()
+            }
+        }
+    };
+    let mut order: Vec<Stage> = Vec::new();
+    while order.len() < nodes.len() {
+        match nodes.iter().find(|n| !order.contains(n) && before(**n).iter().all(|b| order.contains(b))) {
+            Some(n) => order.push(*n),
+            // A loop, which the rules refuse: the rest as given.
+            None => order.extend(nodes.iter().filter(|n| !order.contains(n)).copied().collect::<Vec<_>>()),
+        }
+    }
+    order
 }
 
 impl Project {
@@ -4789,6 +4840,62 @@ impl Project {
             }
         }
         order
+    }
+
+    /// The returns whose output goes into a group, in document order.
+    pub fn returns_in(&self, group_id: &str) -> Vec<&Return> {
+        self.returns.iter().filter(|r| r.group.as_deref() == Some(group_id)).collect()
+    }
+
+    /// The returns in a group or in a group under it, in document order.
+    pub fn returns_under(&self, group_id: &str) -> Vec<&Return> {
+        self.returns
+            .iter()
+            .filter(|r| r.group.as_deref().is_some_and(|g| g == group_id || self.ancestors(g).iter().any(|a| a.id == group_id)))
+            .collect()
+    }
+
+    /// A way a return's sound comes back to it, which the rules refuse: a
+    /// return in a group that sends to it, directly or through the groups
+    /// and returns between. Each step as words, "verb is in vocals",
+    /// "vocals sends to verb"; None when there is none.
+    pub fn return_cycle(&self) -> Option<(String, Vec<String>)> {
+        // Where a channel's sound goes: a group into its group and the
+        // returns it sends to, a return into its group.
+        let next = |id: &str| -> Vec<(String, String)> {
+            if let Some(g) = self.group(id) {
+                let into = g.group.iter().map(|p| (p.clone(), format!("{id} is in {p}")));
+                let sent = g.sends.iter().map(|s| (s.to.clone(), format!("{id} sends to {}", s.to)));
+                into.chain(sent).collect()
+            } else {
+                self.returns
+                    .iter()
+                    .find(|r| r.id == id)
+                    .and_then(|r| r.group.clone())
+                    .map(|p| vec![(p.clone(), format!("{id} is in {p}"))])
+                    .unwrap_or_default()
+            }
+        };
+        for r in self.returns.iter().filter(|r| r.group.is_some()) {
+            // Breadth first from the return, each place with the steps to it.
+            let mut seen: Vec<(String, Vec<String>)> = vec![(r.id.clone(), Vec::new())];
+            let mut i = 0;
+            while i < seen.len() {
+                let (at, steps) = seen[i].clone();
+                for (to, step) in next(&at) {
+                    let mut path = steps.clone();
+                    path.push(step);
+                    if to == r.id {
+                        return Some((r.id.clone(), path));
+                    }
+                    if !seen.iter().any(|(s, _)| *s == to) {
+                        seen.push((to, path));
+                    }
+                }
+                i += 1;
+            }
+        }
+        None
     }
 
     /// Groups with a send to `return_id`, in document order.

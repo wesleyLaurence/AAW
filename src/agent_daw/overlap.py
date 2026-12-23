@@ -89,15 +89,11 @@ class Grid:
         session = project["session"]
         self.tempo = float(session["tempo"])
         self.project, self.manifest = project, manifest
-        # The stems that sum to the mix: all but a grouped track or group,
-        # whose sound is in its group's. A preview of a grouped track alone
-        # has only those.
+        # The stems that sum to the mix: all but a grouped track, group or
+        # return, whose sound is in its group's. A preview of a grouped track
+        # alone has only those.
         entries = manifest["tracks"]
-        self.summing = {
-            name
-            for name, entry in entries.items()
-            if entry.get("kind", "track") == "return" or not entry.get("group")
-        } or set(entries)
+        self.summing = {name for name, entry in entries.items() if not entry.get("group")} or set(entries)
         # A song whose tempo steps has cells of a beat's share each, each as
         # long as its beats are where it is; the window fits the shortest.
         tm = TempoMap.of(project)
@@ -211,12 +207,25 @@ class Grid:
         group and its tracks."""
         tracks = self.manifest["tracks"]
 
+        def inside(owner, seen=()):
+            """The stems whose sound is in a group's: its tracks, the groups
+            and returns in it, and what sends to those returns."""
+            entry = tracks.get(owner, {})
+            out = set(entry.get("tracks", []))
+            for name in [*entry.get("groups", []), *entry.get("returns", [])]:
+                out.add(name)
+                feeders = [name, *tracks.get(name, {}).get("senders", [])]
+                for f in feeders:
+                    if f not in seen:
+                        out |= {f} | inside(f, (*seen, owner))
+            return out
+
         def holds(owner, name):
-            """Whether a stem's sound is in a channel's: itself, or its group's track."""
-            return name == owner or name in tracks.get(owner, {}).get("tracks", [])
+            """Whether a stem's sound is in a channel's: itself, or in it."""
+            return name == owner or name in inside(owner)
 
         return any(
-            other in tracks[one].get("tracks", [])
+            other in inside(one)
             or any(
                 holds(sender, other) or holds(other, sender)
                 for sender in tracks[one].get("senders", [])

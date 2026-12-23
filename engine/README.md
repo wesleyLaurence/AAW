@@ -98,7 +98,8 @@ and group gain, pan, mute and solo, master gain and the end fade. `render` write
 mix, a stem for each track, group and return, the snapshot and `report.json` with what
 each effect did; `--track` renders a track, a group or a return as its stem, with only
 the tracks that key or feed it. A grouped track's stem is its sound before its
-group, so the ungrouped tracks, the groups and the returns sum to the mix. A render
+group, and a grouped return's before its group, so the ungrouped tracks, the
+outermost groups and the returns to the master sum to the mix. A render
 without `--output` goes to the project's `renders/` under its render ID, which keeps
 the newest three full renders and the newest three previews; each render removes the
 oldest of its kind beyond them and lists them as `removed_renders`.
@@ -319,7 +320,8 @@ beat its first frame was heard against while the song played
 A host runs the person's own devices
 ([devices anyone builds](../docs/features/custom-devices.md)). After every
 compile it reads the song's devices in the order their inputs can be made,
-tracks, groups each after the groups in it, returns, the master, loads the
+tracks, groups each after the groups and returns in it, returns in groups after
+the groups that send to them, the other returns, the master, loads the
 caches that are there under the project's `.daw/devices/`, drops those of
 devices changed or gone, and runs one device's code at a time off its
 thread, through `agent_daw.device_runner` in the checkout's Python, with

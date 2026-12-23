@@ -238,6 +238,10 @@ def test_what_the_song_says_decides_whether_a_peak_could_be_a_note(tmp_path):
     assert first("clip")["freq_hz"] == found["freq_hz"] and first("clip")["could_be_note"] is None
     # A group is read from its tracks and a return from what feeds it.
     assert rings.feeding("kit") == ["plain", "sent"] and rings.feeding("room") == ["sent"]
+    # A group holding a return holds what sends to it, from outside too.
+    rings.manifest["tracks"]["kit"]["returns"] = ["room"]
+    rings.manifest["tracks"]["room"]["senders"] = ["clip"]
+    assert rings.feeding("kit") == ["plain", "sent", "clip"]
     assert first("kit")["could_be_note"] is True and first("room")["could_be_note"] is True
     assert not any(r["freq_hz"] == found["freq_hz"] for r in report["tracks"]["plain"]["audio"]["resonances"])
     # How far a stem stands out at a frequency, listed there or not.

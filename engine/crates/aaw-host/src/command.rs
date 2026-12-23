@@ -1900,6 +1900,11 @@ impl<'a> Edit<'a> {
         self.naming("groups", group)
     }
 
+    /// The returns in a group: the ones that name it.
+    fn returns_in(&self, group: &str) -> Vec<Loc> {
+        self.naming("returns", group)
+    }
+
     /// The items of a list whose `group` is the one named.
     fn naming(&self, list: &str, group: &str) -> Vec<Loc> {
         (0..self.root.get(list).map_or(0, |n| n.items().len()))
@@ -2065,11 +2070,11 @@ impl<'a> Edit<'a> {
                         }
                     }
                     "groups" => {
-                        // Its tracks and groups go to its own group, or to
-                        // the master again.
+                        // Its tracks, groups and returns go to its own group,
+                        // or to the master again.
                         if let Some(id) = item.node.field("id").map(str::to_string) {
                             let parent = item.node.field("group").map(str::to_string);
-                            for member in self.tracks_in(&id).into_iter().chain(self.groups_in(&id)) {
+                            for member in self.tracks_in(&id).into_iter().chain(self.groups_in(&id)).chain(self.returns_in(&id)) {
                                 if let Some(m) = self.node_mut(&member).map_mut() {
                                     match &parent {
                                         Some(parent) => {
@@ -2354,7 +2359,7 @@ impl<'a> Edit<'a> {
                 let loc = self.at(&format!("groups.{group}"))?;
                 let old = self.name(&loc);
                 self.set_leaf(&loc, "id", Value::str(to));
-                for member in self.tracks_in(&old).into_iter().chain(self.groups_in(&old)) {
+                for member in self.tracks_in(&old).into_iter().chain(self.groups_in(&old)).chain(self.returns_in(&old)) {
                     self.set_leaf(&member, "group", Value::str(to));
                 }
                 out.label = format!("Rename group {old} to {to}");

@@ -415,8 +415,8 @@ writes it into every track under the group, as one step. See
 
 Group: `id` (unique across tracks, groups and returns), `gain_db`, `pan`, `mute`,
 `solo`, `effects`, `sends` and `automation`, as a track has them, and an optional
-`group`, the group this group is summed into. A group sums the tracks and groups
-that name it, runs its effects, then its gain and pan, and joins its own group or
+`group`, the group this group is summed into. A group sums the tracks, groups
+and returns that name it, runs its effects, then its gain and pan, and joins its own group or
 the master sum and the returns it sends to, as a drum bus. Groups nest to any
 depth; the model refuses a cycle. The tracks under a group, its own and those of
 the groups in it, are next to each other in `tracks[]`, so that the app draws the
@@ -427,7 +427,10 @@ group. See [groups.md](features/groups.md) and
 [nested-groups.md](features/nested-groups.md).
 
 Return: `id` (unique across tracks, groups and returns), `gain_db`, `pan`, `mute`,
-`effects` and `automation`. A return sums the sends of tracks and groups, runs its effects and joins the stereo master.
+`effects`, `automation` and an optional `group`. A return sums the sends of tracks and groups, runs its effects and joins the stereo master,
+or with `group` the group it names, before which it runs; the model refuses a
+return in a group that sends to it or is under one that does. See
+[returns-in-groups.md](features/returns-in-groups.md).
 Post-fader sends tap after track gain and pan, pre-fader sends after the inserts.
 Muted or solo-muted tracks send nothing; returns are never solo-muted. No
 return-to-return sends exist yet.

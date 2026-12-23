@@ -1726,7 +1726,12 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
                                             none: none) { ContextMenu.RowAction.color($0) }
             var hasTracks = true
             if case .group(let key) = id { hasTracks = !model.tracks(under: key).isEmpty }
-            let items = ContextMenu.row(kind: row.kind, muted: row.mute, soloed: row.solo, automationShown: model.showsAutomation, grouped: row.depth > 0, inputs: inputs, frozen: frozen, groups: groups, colors: colors, hasTracks: hasTracks)
+            // Output: where a return's sound goes, the master or a group.
+            var outputs: [ContextMenu.Item<ContextMenu.RowAction>]?
+            if case .bus(let key) = id {
+                outputs = ContextMenu.outputs(model.outputChoices(for: key), current: model.arrangement.returns.first { $0.key == key }?.group)
+            }
+            let items = ContextMenu.row(kind: row.kind, muted: row.mute, soloed: row.solo, automationShown: model.showsAutomation, grouped: row.depth > 0, inputs: inputs, frozen: frozen, groups: groups, colors: colors, hasTracks: hasTracks, outputs: outputs)
             return menu(of: items, #selector(rowMenuAction(_:))) { RowChoice(row: id, action: $0) }
         }
         guard let hit = clip(at: p) else { return nil }
@@ -1823,6 +1828,8 @@ final class ArrangementView: NSView, NSTextFieldDelegate {
             if id.strip { model.edit(.solo(row: id.row, on: !row.solo)) }
         case .group: model.groupSelection()
         case .moveToGroup(let group): model.moveToGroup(id, group: group)
+        case .output(let group):
+            if case .bus(let key) = id { model.setOutput(bus: key, group: group) }
         case .ungroup: model.ungroupSelection()
         case .leaveGroup:
             switch id {

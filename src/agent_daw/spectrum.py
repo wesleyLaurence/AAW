@@ -293,6 +293,11 @@ class Resonances:
         out = list(entry.get("tracks", []))
         for sender in entry.get("senders", []):
             out += entries.get(sender, {}).get("tracks", []) or [sender]
+        # A group holds the returns in it, and the groups in it theirs, so
+        # what sends to them too.
+        for inner in [*entry.get("returns", []), *entry.get("groups", [])]:
+            if inner in entries and inner != name:
+                out += [t for t in self.feeding(inner) if t not in out]
         return out
 
     def could_be_note(self, name, hz, rows) -> bool | None:
