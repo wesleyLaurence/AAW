@@ -367,6 +367,7 @@ def test_routing_round_trip_and_cli(mix, tmp_path):
     assert code == 0, inspected
     assert inspected["returns"][0] == {
         "id": "plate",
+        "group": None,
         "gain_db": 0,
         "mute": False,
         "effects": ["reverb"],
@@ -425,7 +426,7 @@ def test_a_group_sums_its_tracks_through_its_own_chain_and_has_a_stem(mix, tmp_p
     assert np.array_equal(stem(out, "snare"), stem(tmp_path / "base", "snare"))
     expected = (stem(out, "snare") + stem(out, "kick")) * gain
     assert np.max(abs(stem(out, "drums") - expected)) < 1e-6
-    # The ungrouped stems, the groups and the returns sum to the mix.
+    # The ungrouped stems, the groups and the returns to the master sum to the mix.
     total = stem(out, "drums") + stem(out, "plate") + stem(out, "echo")
     mixed = sf.read(out / "mix.wav", always_2d=True)[0]
     assert np.max(abs(mixed - total)) < 2e-7
@@ -436,6 +437,38 @@ def test_a_group_sums_its_tracks_through_its_own_chain_and_has_a_stem(mix, tmp_p
     assert np.array_equal(stem(tmp_path / "base", "kick"), stem(tmp_path / "grouped", "kick"))
     with pytest.raises(ValueError, match="Unknown track, group or return"):
         render(path, track_id="absent")
+
+
+def test_a_return_in_a_group_is_turned_down_with_it(mix, tmp_path):
+    path, data = mix
+    daw("group", "add", path, "drums", "--tracks", "snare,kick", "--gain-db", "-6")
+    assert daw("set", path, "returns.plate.group", "drums")["changed"]
+    assert daw("inspect", path)["groups"][0]["returns"] == ["plate"]
+    report = render(path, tmp_path / "inside")
+    out = tmp_path / "inside"
+    assert report["tracks"]["plate"]["group"] == "drums"
+    assert report["tracks"]["drums"]["returns"] == ["plate"]
+    assert report["stems_sum_to_mix"] is False
+    # The plate's stem is before the group, which turns it down with the drums.
+    gain = 10 ** (-6 / 20)
+    expected = (stem(out, "snare") + stem(out, "kick") + stem(out, "plate")) * gain
+    assert np.max(abs(stem(out, "drums") - expected)) < 1e-6
+    assert np.max(abs(stem(out, "plate"))) > 0.01
+    total = stem(out, "drums") + stem(out, "echo")
+    mixed = sf.read(out / "mix.wav", always_2d=True)[0]
+    assert np.max(abs(mixed - total)) < 2e-7
+    # The group's preview takes the plate with it.
+    preview = render(path, tmp_path / "drums", track_id="drums")
+    assert list(preview["tracks"]) == ["drums", "plate"]
+    assert np.max(abs(stem(tmp_path / "drums", "drums") - stem(out, "drums"))) < 1e-6
+    # The drums cannot send to it: its sound would come back to it.
+    with pytest.raises(ValueError, match="plate: its sound would come back to it: plate is in drums, drums sends to plate"):
+        daw("send", "set", path, "drums", "plate", "--gain-db", "-10")
+    # Removing the group leaves it on the master.
+    daw("group", "remove", path, "drums")
+    assert load(path)["returns"][0]["group"] is None
+    assert "returns[].group" in daw("describe", "project")["fields"]
+    assert "returns in it" in daw("describe", "effects")["semantics"]["groups"]
 
 
 def test_a_group_of_groups_sums_them_and_is_made_from_the_command_line(mix, tmp_path):

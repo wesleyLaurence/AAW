@@ -896,6 +896,7 @@ impl Session {
                     "id": g.id,
                     "tracks": p.members(&g.id).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
                     "groups": p.child_groups(&g.id).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+                    "returns": p.returns_in(&g.id).iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
                     "group": g.group,
                     "gain_db": g.gain_db,
                     "mute": g.mute,
@@ -913,6 +914,7 @@ impl Session {
             .map(|r| {
                 with_name(json!({
                     "id": r.id,
+                    "group": r.group,
                     "gain_db": r.gain_db,
                     "mute": r.mute,
                     "effects": types(&r.effects),

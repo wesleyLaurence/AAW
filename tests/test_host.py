@@ -128,6 +128,7 @@ def test_inspect_summarizes_the_song(rust_daw, tmp_path, registry):
             "returns": [
                 {
                     "id": r["id"],
+                    "group": r["group"],
                     "gain_db": r["gain_db"],
                     "mute": r["mute"],
                     "effects": types(r),

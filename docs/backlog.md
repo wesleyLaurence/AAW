@@ -206,9 +206,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- Returns inside groups, or sends that follow a group's fader: turning the
-  vocals down turns their reverb down with them, and an `all` group carries
-  everything to the master.
 - A dynamic band in `eq`, its threshold and ratio and an optional key, for a
   belted line.
 - Compressor characters (FET, opto, vari-mu, VCA), each one's detector and

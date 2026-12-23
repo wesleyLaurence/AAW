@@ -37,6 +37,9 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // A return's group. A track and a group have the key too, and a
+        // solo, so only a row without a solo, a return's, is dropped.
+        vec![Added { key: "group", default: Value::None, beside: Some("automation"), unless: Some("solo") }],
         // A compressor's detector highpass and mix; a delay, a reverb and
         // others have mix_percent too, so only a compressor's is dropped.
         vec![

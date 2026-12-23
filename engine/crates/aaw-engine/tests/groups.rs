@@ -311,3 +311,140 @@ fn a_nested_group_s_preview_is_its_stem_and_the_outermost_stems_sum_to_the_mix()
         assert!((sum * env - m[0]).abs() < 1e-9, "frame {f}: {} is not {}", sum * env, m[0]);
     }
 }
+
+/// `yaml` with the return `id` put in `group`.
+fn return_in(yaml_path: &Path, id: &str, group: &str) {
+    let yaml = std::fs::read_to_string(yaml_path).unwrap();
+    let yaml = yaml.replace(&format!("- id: {id}\n"), &format!("- id: {id}\n  group: {group}\n"));
+    std::fs::write(yaml_path, yaml).unwrap();
+}
+
+#[test]
+fn a_return_in_a_group_at_rest_is_summed_into_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = program(&write_grouped_song(dir.path(), ""), |_| {});
+    let path = write_grouped_song(dir.path(), "");
+    return_in(&path, "room", "low");
+    let inside = program(&path, |_| {});
+    // The room runs before the group it is in; the stems keep their places.
+    assert_eq!(inside.stems(), plain.stems());
+    assert_eq!(inside.returns[0].group, Some(0));
+    assert_eq!(inside.stages, [aaw_engine::program::Stage::Return(0), aaw_engine::program::Stage::Group(0)]);
+    assert_eq!((inside.track_offset, inside.latency), (plain.track_offset, plain.latency));
+    let (mix, stems) = render(&plain, &mut || 512);
+    let (mix_i, stems_i) = render(&inside, &mut || 512);
+    close(&mix, &mix_i, 1e-12, "mix");
+    for name in ["hats", "bass", "layer", "room", "echo"] {
+        close(stem(&plain, &stems, name), stem(&inside, &stems_i, name), 1e-12, name);
+    }
+    // The group's stem now holds the room.
+    let with_room: Vec<Frame> = stem(&plain, &stems, "low").iter().zip(stem(&plain, &stems, "room")).map(|(a, b)| [a[0] + b[0], a[1] + b[1]]).collect();
+    close(stem(&inside, &stems_i, "low"), &with_room, 1e-12, "the group's stem");
+    // So the group's fader turns the room down with its tracks.
+    let path_quiet = write_grouped_song(dir.path(), "  gain_db: -6\n");
+    return_in(&path_quiet, "room", "low");
+    let quiet = program(&path_quiet, |_| {});
+    let (_, stems_q) = render(&quiet, &mut || 512);
+    let gain = 10f64.powf(-6.0 / 20.0);
+    let expected: Vec<Frame> = with_room.iter().map(|f| [f[0] * gain, f[1] * gain]).collect();
+    close(stem(&quiet, &stems_q, "low"), &expected, 1e-12, "the group turned down");
+}
+
+#[test]
+fn latency_around_a_return_in_a_group_leaves_the_mix_and_the_sends_aligned() {
+    let dir = tempfile::tempdir().unwrap();
+    let limiter = "  effects: [{type: limiter, ceiling_db: -0.1}]\n";
+    // The room in low, which has a look-ahead; the top group sends to it,
+    // so the top and the hats in it run early for it.
+    let write = |low: &str| {
+        let path = write_nested_song(dir.path(), low, "");
+        let yaml = std::fs::read_to_string(&path).unwrap();
+        let yaml = yaml.replace("- id: top\n  group: all\n", "- id: top\n  group: all\n  sends: [{to: room, gain_db: -12}]\n");
+        std::fs::write(&path, yaml).unwrap();
+        return_in(&path, "room", "low");
+        path
+    };
+    let at_rest = program(&write(""), |_| {});
+    let limited = program(&write(limiter), |_| {});
+    let leads: Vec<(&str, usize, usize)> = limited.groups.iter().map(|g| (g.id.as_str(), g.lead, g.reach)).collect();
+    assert_eq!(leads, [("top", 144, 144), ("low", 144, 0), ("all", 0, 0)]);
+    assert_eq!((limited.returns[0].id.as_str(), limited.returns[0].lead), ("room", 144));
+    // The hats reach the room through the top; the bass and the layer
+    // reach it and the low group together.
+    let reaches: Vec<(&str, usize)> = limited.tracks.iter().map(|t| (t.id.as_str(), t.reach)).collect();
+    assert_eq!(reaches, [("hats", 144), ("bass", 144), ("layer", 144)]);
+    let (mix, stems) = render(&at_rest, &mut || 512);
+    let (mix_l, stems_l) = render(&limited, &mut || 512);
+    close(&mix, &mix_l, 1e-9, "mix");
+    for name in ["hats", "bass", "layer", "top", "low", "all", "room", "echo"] {
+        close(stem(&at_rest, &stems, name), stem(&limited, &stems_l, name), 1e-9, name);
+    }
+    let random = render(&limited, &mut random_sizes(11));
+    assert_eq!(mix_l, random.0);
+    assert_eq!(stems_l, random.1);
+}
+
+#[test]
+fn a_return_in_a_group_is_muted_with_it_and_heard_through_a_solo() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_grouped_song(dir.path(), "");
+    return_in(&path, "room", "low");
+    let silent = |x: &[Frame]| x.iter().all(|f| f[0] == 0.0 && f[1] == 0.0);
+    let muted = program(&path, |p| p.groups[0].mute = true);
+    let (_, stems) = render(&muted, &mut || 512);
+    assert!(silent(stem(&muted, &stems, "low")) && silent(stem(&muted, &stems, "room")));
+    assert!(!silent(stem(&muted, &stems, "echo")));
+    // A soloed track outside the group keeps its reverb: the group holding
+    // the room is not solo-muted, though its tracks are.
+    let hats_solo = program(&path, |p| p.tracks[0].solo = true);
+    let (_, stems) = render(&hats_solo, &mut || 512);
+    assert!(silent(stem(&hats_solo, &stems, "bass")) && silent(stem(&hats_solo, &stems, "layer")));
+    assert!(!silent(stem(&hats_solo, &stems, "room")));
+    close(stem(&hats_solo, &stems, "low"), stem(&hats_solo, &stems, "room"), 1e-15, "the group is its room");
+}
+
+#[test]
+fn a_group_s_preview_takes_the_returns_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_grouped_song(dir.path(), "  effects: [{type: limiter, ceiling_db: -0.1}]\n");
+    return_in(&path, "room", "low");
+    let p = aaw_model::load(&path, true).unwrap();
+    let full = program(&path, |_| {});
+    let (_, stems) = render(&full, &mut || 512);
+    for name in ["low", "room"] {
+        let scoped = Arc::new(compile_scoped(&p, dir.path(), &mut Cache::default(), Scope::Channel(name)).unwrap());
+        let (_, preview) = render(&scoped, &mut || 512);
+        let index = scoped.stems().iter().position(|(n, _)| *n == name).unwrap();
+        close(&preview[index], stem(&full, &stems, name), 1e-12, name);
+    }
+    // Without master effects, the hats, the group and the echo sum to the
+    // mix: the room is in the group's stem.
+    let p = program(&path, |p| p.master.effects.clear());
+    let (mix, stems) = render(&p, &mut || 1000);
+    for (f, m) in mix.iter().enumerate() {
+        let sum: f64 = ["hats", "low", "echo"].iter().map(|n| stem(&p, &stems, n)[f][0]).sum();
+        assert!((sum * p.envelope(f) - m[0]).abs() < 1e-9, "frame {f}");
+    }
+}
+
+#[test]
+fn a_return_cannot_take_back_its_own_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_nested_song(dir.path(), "  sends: [{to: room, gain_db: -6}]\n", "");
+    // In the group that sends to it.
+    return_in(&path, "room", "low");
+    let e = aaw_model::load(&path, true).unwrap_err().to_string();
+    assert!(e.contains("room: its sound would come back to it: room is in low, low sends to room"), "{e}");
+    // In a group around the one that sends to it.
+    let yaml = std::fs::read_to_string(&path).unwrap().replace("- id: room\n  group: low\n", "- id: room\n  group: all\n");
+    std::fs::write(&path, yaml).unwrap();
+    assert!(aaw_model::load(&path, true).is_ok(), "low is in all, and all does not send to room");
+    let yaml = std::fs::read_to_string(&path).unwrap().replace("- id: all\n", "- id: all\n  sends: [{to: room, gain_db: -6}]\n");
+    std::fs::write(&path, yaml).unwrap();
+    let e = aaw_model::load(&path, true).unwrap_err().to_string();
+    assert!(e.contains("room: its sound would come back to it: room is in all, all sends to room"), "{e}");
+    // And a group that is not there.
+    let yaml = std::fs::read_to_string(&path).unwrap().replace("- id: room\n  group: all\n", "- id: room\n  group: nowhere\n");
+    std::fs::write(&path, yaml).unwrap();
+    assert!(aaw_model::load(&path, true).unwrap_err().to_string().contains("room: unknown group nowhere"));
+}

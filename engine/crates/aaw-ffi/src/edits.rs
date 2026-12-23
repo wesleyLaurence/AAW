@@ -102,6 +102,9 @@ pub enum Edit {
     /// Puts a group in a group, or with none takes it out of its group, as
     /// `TrackGroup` does a track, with every track under it.
     GroupParent { group: u64, parent: Option<u64> },
+    /// Where a return's output goes: into a group, or with none the master,
+    /// from its header's Output menu.
+    ReturnGroup { bus: u64, group: Option<u64> },
     /// Where a track records from, or with none nothing: an audio track's
     /// `input`, set from the header's Input menu.
     TrackInput { track: u64, input: Option<InputChoice> },
@@ -1145,6 +1148,22 @@ pub fn commands(doc: &Doc, edit: &Edit, files: &Files, directory: &Path) -> Resu
             let name = name.ok_or("The track is no longer in the song")?;
             let op = if matches!(edit, Edit::TrackFreeze { .. }) { "track.freeze" } else { "track.unfreeze" };
             Ok(vec![json!({"op": op, "track": name})])
+        }
+        Edit::ReturnGroup { bus, group } => {
+            let tree = doc.tree();
+            let name = |list: &str, key: u64| items(&tree, list).iter().find(|i| i.handle == key).and_then(|i| i.node.field("id").map(str::to_string));
+            let id = name("returns", *bus).ok_or("The return is no longer in the song")?;
+            let path = format!("returns.{id}.group");
+            match group {
+                Some(key) => {
+                    let g = name("groups", *key).ok_or("The group is no longer in the song")?;
+                    Ok(batch(vec![json!({"op": "set", "path": path, "value": g})], format!("Send {id} into group {g}")))
+                }
+                None => {
+                    let was = project.returns.iter().find(|r| r.id == id).and_then(|r| r.group.clone()).ok_or("The return goes to the master")?;
+                    Ok(batch(vec![json!({"op": "remove", "path": path})], format!("Send {id} to the master instead of group {was}")))
+                }
+            }
         }
         Edit::GroupParent { group, parent } => {
             let tree = doc.tree();

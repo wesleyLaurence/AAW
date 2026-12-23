@@ -514,6 +514,7 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
         let mut fields = vec![
             ("tracks", Value::List(under)),
             ("groups", Value::List(g.groups.iter().map(|s| Value::str(s)).collect())),
+            ("returns", Value::List(program.returns.iter().filter(|r| r.group == Some(gi)).map(|r| Value::str(&r.id)).collect())),
             ("effects", effects(&reports.groups[gi], p.group(&g.id).map_or(&[], |g| &g.effects))),
         ];
         if !g.automation.is_empty() {
@@ -532,13 +533,17 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
         if !r.automation.is_empty() {
             fields.push(("automation", params(&r.automation)));
         }
+        if let Some(g) = r.group {
+            fields.push(("group", Value::str(&program.groups[g].id)));
+        }
         stem(&r.id, fields)?;
     }
     let track_reports: Vec<(&str, Value)> = track_reports.iter().map(|(name, v)| (name.as_str(), v.clone())).collect();
     // Every stem sums to the mix without master effects, unless a grouped
-    // track's or group's stem would count twice beside its group's.
+    // track's, group's or return's stem would count twice beside its group's.
     let grouped = program.tracks.iter().any(|t| t.in_mix && t.group.is_some_and(|g| program.groups[g].in_mix))
-        || program.groups.iter().any(|g| g.in_mix && g.group.is_some_and(|parent| program.groups[parent].in_mix));
+        || program.groups.iter().any(|g| g.in_mix && g.group.is_some_and(|parent| program.groups[parent].in_mix))
+        || program.returns.iter().any(|r| r.group.is_some_and(|g| program.groups[g].in_mix));
     let stems_sum = program.master.chain.devices.is_empty() && !grouped;
     let master_effects = reports.master;
     let region_value = match region {
@@ -574,8 +579,8 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
         ("master_effects", effects(&master_effects, &p.master.effects)),
         ("master_automation", params(&program.master.automation)),
         ("stems_sum_to_mix", Value::Bool(stems_sum)),
-        ("stem_policy", Value::str("post-insert, post-track and post-master gain and fade, before master effects; track stems are dry, a grouped track's before its group, each group and each return has its own stem; the ungrouped tracks, the groups and the returns sum to the mix; float WAV, same start and length")),
-        ("send_policy", Value::str("post-fader sends tap after track gain and pan, pre-fader after inserts; muted or solo-muted tracks and groups send nothing; a muted group silences its tracks; returns are never solo-muted")),
+        ("stem_policy", Value::str("post-insert, post-track and post-master gain and fade, before master effects; track stems are dry, a grouped track's or return's before its group, each group and each return has its own stem; the ungrouped tracks, the outermost groups and the returns to the master sum to the mix; float WAV, same start and length")),
+        ("send_policy", Value::str("post-fader sends tap after track gain and pan, pre-fader after inserts; muted or solo-muted tracks and groups send nothing; a muted group silences its tracks and returns; returns are never solo-muted")),
         ("sidechain_policy", Value::str("key is the source track after its inserts, before its gain, pan, mute and solo")),
         ("automation_policy", Value::str("lanes override static values for the whole song, holding the first value before the first point and the last after the last point; a lane whose points share one value renders exactly as that static value; gain, pan and send levels change per frame, compressor, delay and reverb parameters per frame, filter and eq coefficients every 64 frames; no smoothing")),
         (

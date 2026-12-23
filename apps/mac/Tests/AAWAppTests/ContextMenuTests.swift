@@ -122,6 +122,22 @@ final class ContextMenuTests: XCTestCase {
         ])
     }
 
+    func testAReturnChoosesWhereItsSoundGoes() {
+        let outputs = ContextMenu.outputs([(key: 7, name: "Vocals", depth: 0, enabled: true), (key: 9, name: "Lead", depth: 1, enabled: false)], current: 7)
+        XCTAssertEqual(outputs.map(\.title), ["Master", "", "Vocals", "Lead"])
+        XCTAssertEqual(outputs.map(\.action), [.output(nil), nil, .output(7), .output(9)])
+        XCTAssertEqual(outputs.map(\.checked), [false, false, true, false])
+        XCTAssertEqual(outputs[3].enabled, false, "a group that sends to it cannot take it")
+        XCTAssertEqual(outputs[3].indent, 1)
+        let items = ContextMenu.row(kind: .bus, muted: false, soloed: false, automationShown: false, outputs: outputs)
+        XCTAssertEqual(actions(items), [
+            .rename, nil, .mute, .automation, nil, .addTrack, .addMIDITrack, .addReturn, nil, .output(nil), nil, .delete,
+        ])
+        XCTAssertEqual(items.first { $0.title == "Output" }?.children?.count, 4)
+        // To the master, with no groups to choose.
+        XCTAssertEqual(ContextMenu.outputs([], current: nil).map(\.checked), [true])
+    }
+
     func testTheMasterIsNeitherRenamedNorMutedNorDeleted() {
         let items = ContextMenu.row(kind: .master, muted: false, soloed: false, automationShown: false)
         XCTAssertEqual(actions(items), [.automation, nil, .addTrack, .addMIDITrack, .addReturn])

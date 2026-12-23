@@ -1387,8 +1387,9 @@ fn effect_reference(e: &Effect, index: usize) -> String {
 }
 
 /// The devices of a song, in the order their inputs can be made: tracks,
-/// each with its instrument first, then groups each after the groups in it,
-/// returns, then the master, and within a chain in order, so that a device
+/// each with its instrument first, then groups each after the groups and
+/// returns in it and the returns in groups each after the groups that send
+/// to it, the returns to the master, then the master, and within a chain in order, so that a device
 /// fed by another comes after it.
 ///
 /// A track's MIDI effects of the person's own come before its instrument,
@@ -1399,10 +1400,17 @@ pub fn instances(p: &Project, project: &Path) -> Vec<Instance> {
     for t in &p.tracks {
         owners.push((format!("tracks.{}", t.id), &t.effects, t.frozen.is_none(), t.midi.as_ref()));
     }
-    for g in p.group_order() {
-        owners.push((format!("groups.{}", g.id), &g.effects, true, None));
+    // The groups and the returns in them in the order they are mixed, then
+    // the returns to the master.
+    let groups = p.group_order();
+    let returns: Vec<&aaw_model::Return> = p.returns.iter().collect();
+    for stage in aaw_model::stage_order(&groups, &returns) {
+        match stage {
+            aaw_model::Stage::Group(i) => owners.push((format!("groups.{}", groups[i].id), &groups[i].effects, true, None)),
+            aaw_model::Stage::Return(i) => owners.push((format!("returns.{}", returns[i].id), &returns[i].effects, true, None)),
+        }
     }
-    for r in &p.returns {
+    for r in p.returns.iter().filter(|r| r.group.as_deref().is_none_or(|g| p.group(g).is_none())) {
         owners.push((format!("returns.{}", r.id), &r.effects, true, None));
     }
     owners.push(("master".to_string(), &p.master.effects, true, None));

@@ -18,7 +18,7 @@
 //! and knobs glide to their new values, and where a track's voices changed
 //! the old ones ring out under the new.
 
-use crate::program::{amplitude, pan_gains, ChainProgram, Program, Voice};
+use crate::program::{amplitude, pan_gains, ChainProgram, Program, ReturnProgram, SendProgram, Stage, StemKind, Voice};
 use aaw_dsp::device::Unit;
 use aaw_dsp::dynamics::Reduction;
 use aaw_dsp::envelope::{Glide, Param};
@@ -341,9 +341,12 @@ struct TrackState {
     /// post-fader one. A send uses one of them, and glides between them when
     /// it changes from one to the other.
     sends: Vec<[Glide; 2]>,
-    /// A grouped track's send taps, pre-fader and post-fader, delayed by its
-    /// group's latency so that its sends land with the group's output.
-    send_delay: [DelayLine; 2],
+    /// Each send's taps, pre-fader and post-fader, by return, delayed from
+    /// where the fader runs to the return's input.
+    send_delay: Vec<[DelayLine; 2]>,
+    /// The output, delayed from where the fader runs to its group's input,
+    /// or to the timeline.
+    out_delay: DelayLine,
 }
 
 /// A group: the sum of its tracks, through its chain and strip.
@@ -352,9 +355,12 @@ struct GroupState {
     bus: Vec<Frame>,
     strip: Strip,
     sends: Vec<[Glide; 2]>,
-    /// A group in a group runs ahead by its group's lead; its sends are
-    /// delayed by it, back to the timeline.
-    send_delay: [DelayLine; 2],
+    /// Each send's taps by return, delayed from where its fader runs to the
+    /// return's input.
+    send_delay: Vec<[DelayLine; 2]>,
+    /// The output, delayed from where its fader runs to its own group's
+    /// input, or to the timeline.
+    out_delay: DelayLine,
 }
 
 struct ReturnState {
@@ -447,9 +453,12 @@ pub struct Renderer {
     dry: Vec<Frame>,
     work: Vec<Frame>,
     post: Vec<Frame>,
-    /// A grouped track's send taps, delayed.
+    /// A send's taps, delayed.
     tap_pre: Vec<Frame>,
     tap_post: Vec<Frame>,
+    /// Each group's and return's place among the stems.
+    group_stems: Vec<Option<usize>>,
+    return_stems: Vec<usize>,
     key: Vec<Frame>,
     values: [Vec<f64>; 5],
     /// Notes previewed through Samplers, in slots that are kept, finished or
@@ -545,26 +554,47 @@ fn mute(heard: &mut Glide, silent: bool, post: &mut [Frame], offsets: &mut [f64]
 }
 
 /// Adds a channel's sends to the returns' buses: each from the pre-fader tap
-/// or the post-fader one at its level, which is evaluated at `at`, plus what
-/// is left of a glide. A silent channel sends nothing.
+/// `x` or the post-fader one `post`, delayed to the return's input, at its
+/// level, which is evaluated where it lands, `at` and the return's lead,
+/// plus what is left of a glide. A silent channel sends nothing.
 #[allow(clippy::too_many_arguments)]
 fn sends(
-    programs: &[crate::program::SendProgram],
+    programs: &[SendProgram],
     glides: &mut [[Glide; 2]],
+    delays: &mut [[DelayLine; 2]],
     silent: bool,
-    tap_pre: &[Frame],
-    tap_post: &[Frame],
+    x: &[Frame],
+    post: &[Frame],
+    scratch: [&mut [Frame]; 2],
     returns: &mut [ReturnState],
+    leads: &[ReturnProgram],
     at: i64,
     step: i64,
     level: &mut [f64],
     offsets: &mut [f64],
 ) {
-    let n = tap_pre.len();
+    let n = x.len();
     let heard = if silent { 0.0 } else { 1.0 };
+    let [scratch_pre, scratch_post] = scratch;
     for (ri, send) in programs.iter().enumerate() {
+        // The taps where the return takes them.
+        let [delay_pre, delay_post] = &mut delays[ri];
+        let tap_pre: &[Frame] = if delay_pre.buffer.is_empty() {
+            x
+        } else {
+            scratch_pre[..n].copy_from_slice(x);
+            delay_pre.process(&mut scratch_pre[..n]);
+            &scratch_pre[..n]
+        };
+        let tap_post: &[Frame] = if delay_post.buffer.is_empty() {
+            post
+        } else {
+            scratch_post[..n].copy_from_slice(post);
+            delay_post.process(&mut scratch_post[..n]);
+            &scratch_post[..n]
+        };
         if let Some(gain) = &send.level {
-            decibels(gain, at, step, &mut level[..n]);
+            decibels(gain, at + leads[ri].lead as i64, step, &mut level[..n]);
         }
         let bus = &mut returns[ri].bus[..n];
         for (pre, glide) in [true, false].into_iter().zip(&mut glides[ri]) {
@@ -593,13 +623,13 @@ fn sends(
 fn send_take_over(
     glides: &mut [[Glide; 2]],
     old_glides: &[[Glide; 2]],
-    programs: &[crate::program::SendProgram],
-    old_programs: &[crate::program::SendProgram],
+    programs: &[SendProgram],
+    old_programs: &[SendProgram],
     muting: bool,
 ) {
     for (r, (send, old_send)) in glides.iter_mut().zip(old_glides).enumerate() {
         for (pre, (glide, old_glide)) in [true, false].into_iter().zip(send.iter_mut().zip(old_send)) {
-            let level = |s: &crate::program::SendProgram| s.level.clone().filter(|_| s.pre_fader == pre);
+            let level = |s: &SendProgram| s.level.clone().filter(|_| s.pre_fader == pre);
             let changed = level(&programs[r]) != level(&old_programs[r]) || muting;
             glide.take_over(old_glide, changed);
         }
@@ -630,10 +660,8 @@ impl Renderer {
                 align: DelayLine::new(t.align),
                 strip: Strip::new(fade),
                 sends: t.sends.iter().map(|_| [Glide::new(fade), Glide::new(fade)]).collect(),
-                send_delay: {
-                    let lead = t.group.map_or(0, |g| program.groups[g].lead);
-                    [DelayLine::new(lead), DelayLine::new(lead)]
-                },
+                send_delay: t.sends.iter().map(|s| [DelayLine::new(s.delay), DelayLine::new(s.delay)]).collect(),
+                out_delay: DelayLine::new(t.reach - t.group.map_or(0, |g| program.groups[g].lead)),
             })
             .collect();
         let groups = program
@@ -644,10 +672,8 @@ impl Renderer {
                 bus: vec![SILENCE; max_block],
                 strip: Strip::new(fade),
                 sends: g.sends.iter().map(|_| [Glide::new(fade), Glide::new(fade)]).collect(),
-                send_delay: {
-                    let lead = g.lead - g.chain.latency;
-                    [DelayLine::new(lead), DelayLine::new(lead)]
-                },
+                send_delay: g.sends.iter().map(|s| [DelayLine::new(s.delay), DelayLine::new(s.delay)]).collect(),
+                out_delay: DelayLine::new(g.reach - g.group.map_or(0, |parent| program.groups[parent].lead)),
             })
             .collect::<Vec<_>>();
         let returns = program
@@ -676,6 +702,8 @@ impl Renderer {
             post: vec![SILENCE; max_block],
             tap_pre: vec![SILENCE; max_block],
             tap_post: vec![SILENCE; max_block],
+            group_stems: program.groups.iter().map(|g| program.stem_index(StemKind::Group, &g.id)).collect(),
+            return_stems: program.returns.iter().map(|r| program.stem_index(StemKind::Return, &r.id).expect("a return has a stem")).collect(),
             key: vec![SILENCE; max_block],
             values: [0; 5].map(|_| vec![0.0; max_block]),
             previews: (0..PREVIEWS).map(|_| None).collect(),
@@ -935,30 +963,27 @@ impl Renderer {
             x.copy_from_slice(out);
             state.align.process(x);
 
-            // A grouped track's fader runs ahead of the timeline by its
-            // group's latency, so that its output reaches the group's input.
-            let lead = t.group.map_or(0, |g| program.groups[g].lead) as i64;
+            // A track's fader runs ahead of the timeline by its reach, so
+            // that its output reaches its group's input and its sends the
+            // returns' inputs.
+            let lead = t.reach as i64;
             let [left, right, level, ..] = &mut self.values;
             levels(&t.gain, &t.pan, aligned + lead, step, &mut left[..n], &mut right[..n], &mut level[..n]);
             let post = &mut self.post[..n];
             fade_strip(&mut state.strip, &*x, post, &mut self.values);
 
             // Sends tap after the inserts (pre-fader) or after gain and pan
-            // (post-fader), a grouped track's delayed to the timeline. A
-            // muted or solo-muted track sends nothing.
-            let (tap_pre, tap_post): (&[Frame], &[Frame]) = if lead > 0 {
-                let (pre, after) = (&mut self.tap_pre[..n], &mut self.tap_post[..n]);
-                pre.copy_from_slice(x);
-                after.copy_from_slice(post);
-                state.send_delay[0].process(pre);
-                state.send_delay[1].process(after);
-                (pre, after)
-            } else {
-                (x, post)
-            };
+            // (post-fader), each delayed to its return's input. A muted or
+            // solo-muted track sends nothing.
             let [level, offsets, ..] = &mut self.values;
-            sends(&t.sends, &mut state.sends, t.silent, tap_pre, tap_post, &mut self.returns, aligned, step, level, offsets);
+            let scratch = [&mut self.tap_pre[..], &mut self.tap_post[..]];
+            sends(&t.sends, &mut state.sends, &mut state.send_delay, t.silent, x, post, scratch, &mut self.returns, &program.returns, aligned, step, level, offsets);
             mute(&mut state.strip.heard, t.silent, post, &mut offsets[..n]);
+            if t.in_mix {
+                stem(stems, if self.before_faders { &*x } else { &*post }, aligned + lead);
+                stems += 1;
+            }
+            state.out_delay.process(post);
             if let Some(g) = t.group {
                 for (b, p) in self.groups[g].bus[..n].iter_mut().zip(post.iter()) {
                     b[0] += p[0];
@@ -970,70 +995,85 @@ impl Renderer {
                     d[1] += p[1];
                 }
             }
-            if t.in_mix {
-                stem(stems, if self.before_faders { &*x } else { &*post }, aligned + lead);
-                stems += 1;
+        }
+
+        // Groups, each after the groups and returns in it, and the returns
+        // in groups, each after the groups that send to it.
+        for stage in &program.stages {
+            match *stage {
+                Stage::Group(gi) => {
+                    let g = &program.groups[gi];
+                    let (before, after) = self.groups.split_at_mut(gi + 1);
+                    let state = &mut before[gi];
+                    // Where the group's fader runs: its reach ahead of the
+                    // timeline.
+                    let out = aligned + g.reach as i64;
+                    let x = &mut state.bus[..n];
+                    if !state.chain.slots.is_empty() {
+                        state.chain.process(x, clock(aligned + g.lead as i64), &self.tracks, &mut self.key);
+                        if rolling {
+                            gate(x, out, step, total);
+                        }
+                    }
+                    let [left, right, level, ..] = &mut self.values;
+                    levels(&g.gain, &g.pan, out, step, &mut left[..n], &mut right[..n], &mut level[..n]);
+                    let post = &mut self.post[..n];
+                    fade_strip(&mut state.strip, &*x, post, &mut self.values);
+                    let [level, offsets, ..] = &mut self.values;
+                    let scratch = [&mut self.tap_pre[..], &mut self.tap_post[..]];
+                    sends(&g.sends, &mut state.sends, &mut state.send_delay, g.silent, x, post, scratch, &mut self.returns, &program.returns, aligned, step, level, offsets);
+                    mute(&mut state.strip.heard, g.silent, post, &mut offsets[..n]);
+                    if let Some(index) = self.group_stems[gi] {
+                        stem(index, if self.before_faders { &*x } else { &*post }, out);
+                    }
+                    state.out_delay.process(post);
+                    if let Some(parent) = g.group {
+                        let bus = &mut after[parent - gi - 1].bus[..n];
+                        for (b, p) in bus.iter_mut().zip(post.iter()) {
+                            b[0] += p[0];
+                            b[1] += p[1];
+                        }
+                    } else if g.in_mix {
+                        for (d, p) in self.dry[..n].iter_mut().zip(post.iter()) {
+                            d[0] += p[0];
+                            d[1] += p[1];
+                        }
+                    }
+                }
+                Stage::Return(ri) => {
+                    // Its input leads the timeline by its lead, and its
+                    // output lands at its group's input.
+                    let r = &program.returns[ri];
+                    let state = &mut self.returns[ri];
+                    let x = &mut state.bus[..n];
+                    let input = aligned + r.lead as i64;
+                    let at = input - r.chain.latency as i64;
+                    if !state.chain.slots.is_empty() {
+                        state.chain.process(x, clock(input), &self.tracks, &mut self.key);
+                        if rolling {
+                            gate(x, at, step, total);
+                        }
+                    }
+                    let [left, right, level, ..] = &mut self.values;
+                    levels(&r.gain, &r.pan, at, step, &mut left[..n], &mut right[..n], &mut level[..n]);
+                    let post = &mut self.post[..n];
+                    fade_strip(&mut state.strip, x, post, &mut self.values);
+                    mute(&mut state.strip.heard, r.mute, post, &mut self.values[0][..n]);
+                    stem(self.return_stems[ri], if self.before_faders { &*x } else { &*post }, at);
+                    let g = r.group.expect("a return stage is in a group");
+                    for (b, p) in self.groups[g].bus[..n].iter_mut().zip(post.iter()) {
+                        b[0] += p[0];
+                        b[1] += p[1];
+                    }
+                }
             }
         }
 
-        // Groups, each after the groups in it: its chain on the sum of its
-        // members, whose output lands at its own group's input or on the
-        // timeline, then its strip, sends and the sum.
-        for (gi, g) in program.groups.iter().enumerate() {
-            let (before, after) = self.groups.split_at_mut(gi + 1);
-            let state = &mut before[gi];
-            // Where the group's output lands: its group's lead ahead of the
-            // timeline, or on it.
-            let out = aligned + (g.lead - g.chain.latency) as i64;
-            let x = &mut state.bus[..n];
-            if !state.chain.slots.is_empty() {
-                state.chain.process(x, clock(aligned + g.lead as i64), &self.tracks, &mut self.key);
-                if rolling {
-                    gate(x, out, step, total);
-                }
-            }
-            let [left, right, level, ..] = &mut self.values;
-            levels(&g.gain, &g.pan, out, step, &mut left[..n], &mut right[..n], &mut level[..n]);
-            let post = &mut self.post[..n];
-            fade_strip(&mut state.strip, &*x, post, &mut self.values);
-            // A group in a group sends from the timeline, as a grouped
-            // track does.
-            let (tap_pre, tap_post): (&[Frame], &[Frame]) = if out > aligned {
-                let (pre, after) = (&mut self.tap_pre[..n], &mut self.tap_post[..n]);
-                pre.copy_from_slice(x);
-                after.copy_from_slice(post);
-                state.send_delay[0].process(pre);
-                state.send_delay[1].process(after);
-                (pre, after)
-            } else {
-                (x, post)
-            };
-            let [level, offsets, ..] = &mut self.values;
-            sends(&g.sends, &mut state.sends, g.silent, tap_pre, tap_post, &mut self.returns, aligned, step, level, offsets);
-            mute(&mut state.strip.heard, g.silent, post, &mut offsets[..n]);
-            if let Some(parent) = g.group {
-                let bus = &mut after[parent - gi - 1].bus[..n];
-                for (b, p) in bus.iter_mut().zip(post.iter()) {
-                    b[0] += p[0];
-                    b[1] += p[1];
-                }
-            } else if g.in_mix {
-                for (d, p) in self.dry[..n].iter_mut().zip(post.iter()) {
-                    d[0] += p[0];
-                    d[1] += p[1];
-                }
-            }
-            if g.in_mix {
-                stem(stems, if self.before_faders { &*x } else { &*post }, out);
-                stems += 1;
-            }
-        }
-
-        // The dry sum waits for the slowest return.
+        // The dry sum waits for the slowest return to the master.
         self.dry_line.process(&mut self.dry[..n]);
         mix.copy_from_slice(&self.dry[..n]);
         // Returns are never solo-muted, so a soloed track keeps its reverb.
-        for (ri, r) in program.returns.iter().enumerate() {
+        for (ri, r) in program.returns.iter().enumerate().filter(|(_, r)| r.group.is_none()) {
             let state = &mut self.returns[ri];
             let x = &mut state.bus[..n];
             if !state.chain.slots.is_empty() {
@@ -1048,8 +1088,7 @@ impl Renderer {
             let post = &mut self.post[..n];
             fade_strip(&mut state.strip, x, post, &mut self.values);
             mute(&mut state.strip.heard, r.mute, post, &mut self.values[0][..n]);
-            stem(stems, if self.before_faders { &*x } else { &*post }, at);
-            stems += 1;
+            stem(self.return_stems[ri], if self.before_faders { &*x } else { &*post }, at);
             state.align.process(post);
             for (m, p) in mix.iter_mut().zip(post.iter()) {
                 m[0] += p[0];
@@ -1176,8 +1215,11 @@ impl Renderer {
             state.patch_chain.take_over(&mut was.patch_chain);
             state.chain.take_over(&mut was.chain);
             state.align.take_over(&mut was.align);
-            state.send_delay[0].take_over(&mut was.send_delay[0]);
-            state.send_delay[1].take_over(&mut was.send_delay[1]);
+            for (d, w) in state.send_delay.iter_mut().zip(was.send_delay.iter_mut()) {
+                d[0].take_over(&mut w[0]);
+                d[1].take_over(&mut w[1]);
+            }
+            state.out_delay.take_over(&mut was.out_delay);
             state.strip.take_over(&was.strip, t.gain != o.gain || t.pan != o.pan, t.silent != o.silent);
             send_take_over(&mut state.sends, &was.sends, &t.sends, &o.sends, t.silent != o.silent);
         }
@@ -1187,6 +1229,11 @@ impl Renderer {
         for (i, (state, was)) in self.groups.iter_mut().zip(old.groups.iter_mut()).enumerate() {
             let (g, o) = (&program.groups[i], &old.program.groups[i]);
             state.chain.take_over(&mut was.chain);
+            for (d, w) in state.send_delay.iter_mut().zip(was.send_delay.iter_mut()) {
+                d[0].take_over(&mut w[0]);
+                d[1].take_over(&mut w[1]);
+            }
+            state.out_delay.take_over(&mut was.out_delay);
             state.strip.take_over(&was.strip, g.gain != o.gain || g.pan != o.pan, g.silent != o.silent);
             send_take_over(&mut state.sends, &was.sends, &g.sends, &o.sends, g.silent != o.silent);
         }

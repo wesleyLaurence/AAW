@@ -848,6 +848,19 @@ pub fn references(p: &Project) -> Result<(), String> {
             }
         }
     }
+    // A return's group exists, and no sound comes back to where it was:
+    // a return cannot be in a group that sends to it, nor under one that does,
+    // directly or through other returns.
+    for r in &p.returns {
+        if let Some(g) = r.group.as_deref() {
+            if !group_ids.contains(&g) {
+                return Err(format!("{}: unknown group {g}", r.id));
+            }
+        }
+    }
+    if let Some((r, steps)) = p.return_cycle() {
+        return Err(format!("{r}: its sound would come back to it: {}", steps.join(", ")));
+    }
     // A track's group exists, and the tracks under a group, its own and
     // those of the groups in it, are next to each other, so that the
     // group's row can sit above them in the window.

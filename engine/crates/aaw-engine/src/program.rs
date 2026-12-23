@@ -145,6 +145,10 @@ pub struct SendProgram {
     pub pre_fader: bool,
     /// The level in dB; None when the track does not send to the return.
     pub level: Option<Param>,
+    /// Frames the send's taps are delayed by, from where the channel's
+    /// fader runs to the return's input: the channel's reach less the
+    /// return's lead.
+    pub delay: usize,
 }
 
 /// A MIDI track's Synth: the notes it plays, shared with every program
@@ -196,6 +200,10 @@ pub struct TrackProgram {
     /// The group among the program's groups the track's output goes into,
     /// instead of the master sum.
     pub group: Option<usize>,
+    /// Frames the track's fader runs ahead of the timeline: its group's
+    /// lead, or more for a send to a return in a group that is later still.
+    /// Its output is delayed by what it is over its group's lead.
+    pub reach: usize,
 }
 
 /// A group: the sum of its tracks and of the groups in it through its
@@ -214,10 +222,13 @@ pub struct GroupProgram {
     /// A send for each of the program's returns.
     pub sends: Vec<SendProgram>,
     /// Frames the group's input leads the faders' timeline by: its chain's
-    /// latency and its own group's lead. Its members' faders run that much
-    /// ahead, and their sends are delayed by it. Its own output lands
-    /// `lead - chain.latency` ahead, at its group's input.
+    /// latency and its reach. Its members' faders run that much ahead.
     pub lead: usize,
+    /// Frames its fader runs ahead of the timeline: its own group's lead,
+    /// or more for a send to a return in a group that is later still. Its
+    /// output is delayed by what it is over its group's lead, and its sends
+    /// back to their returns' inputs.
+    pub reach: usize,
     /// The group among the program's groups this one's output goes into,
     /// instead of the master sum; it comes later among them.
     pub group: Option<usize>,
@@ -229,6 +240,13 @@ pub struct GroupProgram {
     /// which only feed the return, are not.
     pub in_mix: bool,
     pub automation: Vec<String>,
+}
+
+/// A group, or a return in a group, by its place among the program's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stage {
+    Group(usize),
+    Return(usize),
 }
 
 /// What a stem is of.
@@ -265,9 +283,18 @@ pub struct ReturnProgram {
     pub chain: ChainProgram,
     pub gain: Param,
     pub pan: Param,
+    /// Muted, or in a group that is muted or under one that is.
     pub mute: bool,
-    /// Frames the return's output is delayed to line up with the slowest return.
+    /// Frames the return's output is delayed to line up with the slowest
+    /// return to the master; 0 for a return in a group.
     pub align: usize,
+    /// The group among the program's groups its output goes into, instead
+    /// of the master sum.
+    pub group: Option<usize>,
+    /// Frames its input leads the timeline by: none for a return to the
+    /// master, its chain's latency over its group's lead for one in a
+    /// group, so that its output lands at the group's input.
+    pub lead: usize,
     pub senders: Vec<String>,
     pub automation: Vec<String>,
 }
@@ -297,10 +324,14 @@ pub struct Program {
     pub total: usize,
     /// Tracks in render order: sidechain sources first.
     pub tracks: Vec<TrackProgram>,
-    /// Groups with every group after the groups in it, so that a group's
-    /// sum is made before its own group's.
+    /// Groups with every group after the groups and returns in it, so that
+    /// a group's sum is made before its own group's.
     pub groups: Vec<GroupProgram>,
     pub returns: Vec<ReturnProgram>,
+    /// The order the groups and the returns in groups are run in: each
+    /// return after the groups that send to it, each group after the groups
+    /// and returns in it. The returns to the master come after all of them.
+    pub stages: Vec<Stage>,
     pub master: MasterProgram,
     pub fade: usize,
     /// Frames by which the slowest track's inserts trail the transport: the
@@ -1243,6 +1274,24 @@ fn route(chain: &mut ChainProgram, tracks: &[TrackProgram], lead: impl Fn(&Track
     }
 }
 
+/// The groups in the order they are run, with the returns in them among
+/// them (`aaw_model::stage_order`), and the stages by their places among the
+/// program's groups and returns.
+fn stage_order<'a>(groups: Vec<&'a aaw_model::Group>, returns: &[&aaw_model::Return]) -> (Vec<&'a aaw_model::Group>, Vec<Stage>) {
+    let mut out: Vec<&aaw_model::Group> = Vec::new();
+    let stages = aaw_model::stage_order(&groups, returns)
+        .into_iter()
+        .map(|n| match n {
+            aaw_model::Stage::Group(i) => {
+                out.push(groups[i]);
+                Stage::Group(out.len() - 1)
+            }
+            aaw_model::Stage::Return(i) => Stage::Return(i),
+        })
+        .collect();
+    (out, stages)
+}
+
 /// What to compile: the song, or one track or return as its stem, with only
 /// the tracks that key or feed it.
 #[derive(Clone, Copy, Debug)]
@@ -1310,10 +1359,28 @@ pub fn channels<'a>(p: &'a Project, scope: Scope<'a>) -> Result<Channels<'a>, St
             (needed, Vec::new(), ordered(&|g| under.contains(&g.id.as_str())), p.returns.iter().filter(|r| r.id == id).collect())
         }
         Scope::Channel(id) if p.group(id).is_some() => {
-            let mut needed = with_sources(p.tracks_under(id).iter().map(|t| t.id.clone()).collect());
+            let mut needed: Vec<String> = p.tracks_under(id).iter().map(|t| t.id.clone()).collect();
+            let mut under: Vec<&str> = std::iter::once(id).chain(p.descendant_groups(id).iter().map(|d| d.id.as_str())).collect();
             needed.extend(group_sources(id));
-            let under: Vec<&str> = std::iter::once(id).chain(p.descendant_groups(id).iter().map(|d| d.id.as_str())).collect();
-            (needed, Vec::new(), ordered(&|g| under.contains(&g.id.as_str())), Vec::new())
+            // The returns under it, with what sends to them from outside it.
+            let inside = p.returns_under(id);
+            for r in &inside {
+                needed.extend(p.senders(&r.id).into_iter().map(str::to_string));
+                needed.extend(p.sidechain_sources(&r.id));
+                for g in p.groups.iter().filter(|g| g.sends.iter().any(|s| s.to == r.id)) {
+                    for d in std::iter::once(g).chain(p.descendant_groups(&g.id)) {
+                        if !under.contains(&d.id.as_str()) {
+                            under.push(&d.id);
+                        }
+                    }
+                    needed.extend(p.tracks_under(&g.id).iter().map(|t| t.id.clone()));
+                    needed.extend(group_sources(&g.id));
+                }
+            }
+            let mut needed = with_sources(needed);
+            needed.sort();
+            needed.dedup();
+            (needed, Vec::new(), ordered(&|g| under.contains(&g.id.as_str())), inside)
         }
         Scope::Channel(id) if p.track(id).is_some() => {
             let mut needed = p.sidechain_sources(id);
@@ -1333,6 +1400,7 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
     let map = Arc::new(p.tempo_map());
     let total = map.frame(&p.session.length_exact(), rate).max(0) as usize;
     let (needed, heard, groups, returns) = channels(p, scope)?;
+    let (groups, stages) = stage_order(groups, &returns);
     cache.begin();
     let any_solo = p.tracks.iter().any(|t| t.solo) || p.groups.iter().any(|g| g.solo);
     // A group is silent when it or a group over it is muted, or when
@@ -1341,7 +1409,10 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
     // something is soloed and neither it nor a group over it is.
     let group_silent = |g: &aaw_model::Group| {
         let over = p.ancestors(&g.id);
-        let under_solo = p.tracks_under(&g.id).iter().any(|t| t.solo) || p.descendant_groups(&g.id).iter().any(|d| d.solo);
+        // A return under it is heard, as returns are never solo-muted.
+        let under_solo = p.tracks_under(&g.id).iter().any(|t| t.solo)
+            || p.descendant_groups(&g.id).iter().any(|d| d.solo)
+            || !p.returns_under(&g.id).is_empty();
         g.mute || over.iter().any(|a| a.mute) || (any_solo && !g.solo && !over.iter().any(|a| a.solo) && !under_solo)
     };
     let track_silent = |t: &aaw_model::Track| {
@@ -1426,10 +1497,12 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
                 Some(s) => SendProgram {
                     pre_fader: s.pre_fader,
                     level: Some(Param::new(s.gain_db, lanes.sends.get(&r.id))),
+                    delay: 0,
                 },
                 None => SendProgram {
                     pre_fader: false,
                     level: None,
+                    delay: 0,
                 },
             })
             .collect();
@@ -1449,6 +1522,7 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
             in_mix: heard.contains(&t.id.as_str()),
             automation: lanes.params,
             group: group_index(t),
+            reach: 0,
         });
     }
     // Groups, without their routing yet, which needs the common timeline.
@@ -1464,16 +1538,19 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
                 Some(s) => SendProgram {
                     pre_fader: s.pre_fader,
                     level: Some(Param::new(s.gain_db, lanes.sends.get(&r.id))),
+                    delay: 0,
                 },
                 None => SendProgram {
                     pre_fader: false,
                     level: None,
+                    delay: 0,
                 },
             })
             .collect();
         summed.push(GroupProgram {
             id: g.id.clone(),
             lead: chain.latency,
+            reach: 0,
             chain,
             gain: lanes.channel("gain_db", g.gain_db),
             pan: lanes.channel("pan", g.pan),
@@ -1489,23 +1566,70 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
             automation: lanes.params,
         });
     }
-    // A group's lead is its chain's latency over its own group's lead; the
-    // groups come after the groups in them, so the outermost are summed
-    // last and their leads are known first.
-    for i in (0..summed.len()).rev() {
-        if let Some(parent) = summed[i].group {
-            debug_assert!(parent > i, "a group comes before its own group");
-            summed[i].lead += summed[parent].lead;
+    // The returns, without their routing yet either.
+    let group_muted = |id: &str| p.group(id).is_some_and(|g| g.mute) || p.ancestors(id).iter().any(|a| a.mute);
+    let mut buses: Vec<ReturnProgram> = Vec::new();
+    for &r in &returns {
+        let mut lanes = Lanes::new(Owner::Return(r), &r.automation, p);
+        let mut effect_lanes = std::mem::take(&mut lanes.effects);
+        let owner = format!("returns.{}", r.id);
+        let chain = chain(&r.effects, |i| effect_lanes.remove(&i).unwrap_or_default(), p, cache, Some(&r.id), Some(&owner), 0);
+        buses.push(ReturnProgram {
+            id: r.id.clone(),
+            chain,
+            gain: lanes.channel("gain_db", r.gain_db),
+            pan: lanes.channel("pan", r.pan),
+            mute: r.mute || r.group.as_deref().is_some_and(group_muted),
+            align: 0,
+            group: r.group.as_deref().and_then(|g| groups.iter().position(|x| x.id == g)),
+            lead: 0,
+            senders: p.senders(&r.id).into_iter().chain(p.sending_groups(&r.id)).map(str::to_string).collect(),
+            automation: lanes.params,
+        });
+    }
+    // Where each runs against the timeline. A group's input leads it by its
+    // chain's latency over its reach; a group's reach is its own group's
+    // lead, or a return's it sends to if that is later; a return in a group
+    // leads by its chain's latency over the group's lead. Each depends only
+    // on what is after it in the signal, so this settles in as many rounds
+    // as there are groups and returns, the rules refusing a loop.
+    let sent_lead = |sends: &[SendProgram], buses: &[ReturnProgram]| {
+        sends.iter().zip(buses).filter(|(s, _)| s.level.is_some()).map(|(_, r)| r.lead).max().unwrap_or(0)
+    };
+    for _ in 0..=summed.len() + buses.len() {
+        let mut changed = false;
+        for i in 0..buses.len() {
+            let lead = buses[i].group.map_or(0, |h| buses[i].chain.latency + summed[h].lead);
+            changed |= lead != buses[i].lead;
+            buses[i].lead = lead;
+        }
+        for i in 0..summed.len() {
+            let reach = summed[i].group.map_or(0, |h| summed[h].lead).max(sent_lead(&summed[i].sends, &buses));
+            changed |= reach != summed[i].reach;
+            summed[i].reach = reach;
+            summed[i].lead = summed[i].chain.latency + reach;
+        }
+        if !changed {
+            break;
         }
     }
-    // The faders' timeline: every track's inserts have come through, a
-    // grouped track's early by its group's latency, so that the group's
-    // output lands on it too, and each group's keys have come through
-    // before its input.
+    for t in &mut tracks {
+        t.reach = t.group.map_or(0, |i| summed[i].lead).max(sent_lead(&t.sends, &buses));
+        for (s, r) in t.sends.iter_mut().zip(&buses) {
+            s.delay = t.reach.saturating_sub(r.lead);
+        }
+    }
+    for g in &mut summed {
+        for (s, r) in g.sends.iter_mut().zip(&buses) {
+            s.delay = g.reach.saturating_sub(r.lead);
+        }
+    }
+    // The faders' timeline: every track's inserts have come through, each
+    // early by its reach, so that a group's output lands on it too, and
+    // each group's and return's keys have come through before its input.
     let own = |t: &TrackProgram| t.delay + t.chain.latency;
-    let lead = |t: &TrackProgram| t.group.map_or(0, |i| summed[i].lead);
-    let key_delay = |g: &GroupProgram| {
-        g.chain
+    let key_delay = |chain: &ChainProgram| {
+        chain
             .devices
             .iter()
             .filter_map(|d| d.plan.effect.sidechain())
@@ -1516,37 +1640,25 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
     };
     let track_offset = tracks
         .iter()
-        .map(|t| own(t) + lead(t))
-        .chain(summed.iter().map(|g| key_delay(g) + g.lead))
+        .map(|t| own(t) + t.reach)
+        .chain(summed.iter().map(|g| key_delay(&g.chain) + g.lead))
+        .chain(buses.iter().map(|r| key_delay(&r.chain) + r.lead))
         .max()
         .unwrap_or(0);
     for i in 0..tracks.len() {
-        tracks[i].align = track_offset - lead(&tracks[i]) - own(&tracks[i]);
+        tracks[i].align = track_offset - tracks[i].reach - own(&tracks[i]);
     }
     for g in &mut summed {
         let input = track_offset - g.lead;
         route(&mut g.chain, &tracks, |source| input - own(source));
     }
-    let mut buses: Vec<ReturnProgram> = Vec::new();
-    for r in returns {
-        let mut lanes = Lanes::new(Owner::Return(r), &r.automation, p);
-        let mut effect_lanes = std::mem::take(&mut lanes.effects);
-        let owner = format!("returns.{}", r.id);
-        let mut chain = chain(&r.effects, |i| effect_lanes.remove(&i).unwrap_or_default(), p, cache, Some(&r.id), Some(&owner), 0);
-        route(&mut chain, &tracks, |source| track_offset - (source.delay + source.chain.latency));
-        buses.push(ReturnProgram {
-            id: r.id.clone(),
-            chain,
-            gain: lanes.channel("gain_db", r.gain_db),
-            pan: lanes.channel("pan", r.pan),
-            mute: r.mute,
-            align: 0,
-            senders: p.senders(&r.id).into_iter().chain(p.sending_groups(&r.id)).map(str::to_string).collect(),
-            automation: lanes.params,
-        });
-    }
-    let return_latency = buses.iter().map(|r| r.chain.latency).max().unwrap_or(0);
     for r in &mut buses {
+        let input = track_offset - r.lead;
+        route(&mut r.chain, &tracks, |source| input - own(source));
+    }
+    // The dry sum waits for the slowest return to the master.
+    let return_latency = buses.iter().filter(|r| r.group.is_none()).map(|r| r.chain.latency).max().unwrap_or(0);
+    for r in buses.iter_mut().filter(|r| r.group.is_none()) {
         r.align = return_latency - r.chain.latency;
     }
     // Track and return previews are stems, so they omit the master chain.
@@ -1579,8 +1691,15 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
         (&g.id, g.lead, g.in_mix, g.group).hash(&mut h);
         devices(&g.chain, &mut h);
     }
+    stages.hash(&mut h);
+    for t in &tracks {
+        (t.reach, t.sends.iter().map(|s| s.delay).collect::<Vec<_>>()).hash(&mut h);
+    }
+    for g in &summed {
+        (g.reach, g.sends.iter().map(|s| s.delay).collect::<Vec<_>>()).hash(&mut h);
+    }
     for r in &buses {
-        (&r.id, r.align).hash(&mut h);
+        (&r.id, r.align, r.group, r.lead).hash(&mut h);
         devices(&r.chain, &mut h);
     }
     devices(&master.chain, &mut h);
@@ -1594,6 +1713,7 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
         tracks,
         groups: summed,
         returns: buses,
+        stages,
         master,
         fade: total.min((p.session.end_fade_ms * rate as f64 / 1000.0).round_ties_even() as usize),
         track_offset,
