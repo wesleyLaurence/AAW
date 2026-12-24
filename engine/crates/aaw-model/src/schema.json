@@ -522,6 +522,32 @@
           "title": "Bands",
           "type": "array"
         },
+        "attack_ms": {
+          "default": 5,
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Attack Ms",
+          "type": "number"
+        },
+        "release_ms": {
+          "default": 100,
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Release Ms",
+          "type": "number"
+        },
+        "sidechain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sidechain"
+        },
         "bypass": {
           "default": false,
           "title": "Bypass",
@@ -579,6 +605,27 @@
           ],
           "title": "Slope Db Per Octave",
           "type": "integer"
+        },
+        "dynamic_db": {
+          "anyOf": [
+            {
+              "maximum": 24,
+              "minimum": -24,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dynamic Db"
+        },
+        "threshold_db": {
+          "default": -30,
+          "maximum": 0,
+          "minimum": -60,
+          "title": "Threshold Db",
+          "type": "number"
         }
       },
       "required": [

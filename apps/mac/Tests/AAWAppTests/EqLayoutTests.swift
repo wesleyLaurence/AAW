@@ -63,6 +63,18 @@ final class EqLayoutTests: XCTestCase {
                                 choices: [], optional: false, initial: .number(value: 0), live: true, param: nil, lane: nil, band: nil))
         XCTAssertEqual(EqLayout.outputDb(of: fields), -6)
         XCTAssertEqual(EqLayout.Band.bands(of: fields), bands)
+        // A band is dynamic once its dynamic_db is set, and only then do the
+        // equalizer's times and key show; the band is drawn as before.
+        fields.append(field(0, "dynamic_db", .absent))
+        fields.append(field(0, "threshold_db", .number(value: -30)))
+        XCTAssertFalse(EqLayout.anyDynamic(fields))
+        fields[fields.count - 2] = field(0, "dynamic_db", .number(value: -6))
+        XCTAssertTrue(EqLayout.anyDynamic(fields))
+        XCTAssertEqual(EqLayout.Band.bands(of: fields), bands)
+        // A pass band's dynamic_db is kept and ignored.
+        fields[fields.count - 2] = field(0, "dynamic_db", .absent)
+        fields.append(field(1, "dynamic_db", .number(value: -6)))
+        XCTAssertFalse(EqLayout.anyDynamic(fields))
     }
 
     func testPointsSitAtTheGainOrTheCornerAndReadBackADrag() {

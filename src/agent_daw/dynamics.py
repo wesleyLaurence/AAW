@@ -150,15 +150,28 @@ class Punch:
         return out
 
 
-DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate")
+DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate", "eq")
+
+
+def dynamic(song) -> bool:
+    """Whether an effect as the song has it takes something off: every
+    device of DEVICES does, and an equalizer only with a dynamic band, a bell
+    or a shelf with dynamic_db; a pass band's is ignored."""
+    if song.get("type") != "eq":
+        return True
+    return any(
+        band.get("dynamic_db") is not None and band.get("shape") not in ("highpass", "lowpass")
+        for band in song.get("bands", [])
+    )
 
 
 def effects(manifest, project) -> dict:
-    """`effects` of a listen report: every compressor, limiter, clipper, de-esser and gate of the
-    render, by channel, with what it took off over the song and in each
-    section, as the engine measured while it rendered. `path` is where the
-    device is in the song, through its rack for one inside a rack; the ID and
-    the key are read from the snapshot."""
+    """`effects` of a listen report: every compressor, limiter, clipper,
+    de-esser and gate of the render, and every equalizer with a dynamic band,
+    by channel, with what it took off over the song and in each section, as
+    the engine measured while it rendered. `path` is where the device is in
+    the song, through its rack for one inside a rack; the ID and the key are
+    read from the snapshot."""
     owners = {
         owner["id"]: (kind, owner)
         for kind in ("tracks", "groups", "returns")
@@ -174,7 +187,7 @@ def effects(manifest, project) -> dict:
                 # A rack's effects are reported under it, and addressed through it.
                 out.extend(chain(entry.get("effects", []), song.get("effects", []), f"{base}.{ident if ident else at}.effects"))
                 continue
-            if entry["type"] not in DEVICES:
+            if entry["type"] not in DEVICES or not dynamic({"type": entry["type"], **song}):
                 continue
             one = {"path": f"{base}.{ident if ident else at}", "type": entry["type"]}
             if ident:
@@ -272,7 +285,7 @@ def hits_between(a, b, sections) -> dict | None:
 def effects_between(a, b, sections) -> dict | None:
     """`effects` in `daw compare`: each compressor, limiter, clipper, de-esser and gate both renders
     have, by its ID, or by its place among its channel's devices of its type
-    when it has none, with what it took off before and after, the largest
+    when it has none (an eq by its path), with what it took off before and after, the largest
     change first, and the paths of those only one render has."""
     if a is None or b is None:
         return None
@@ -287,6 +300,10 @@ def effects_between(a, b, sections) -> dict | None:
             for one in devices:
                 if "id" in one:
                     out[(*owner, "id", one["id"])] = one
+                elif one["type"] == "eq":
+                    # Only an eq with a dynamic band is listed, so its place
+                    # among those listed moves as others gain or lose one.
+                    out[(*owner, "path", one["path"])] = one
                 else:
                     nth = unnamed[one["type"]] = unnamed.get(one["type"], 0) + 1
                     out[(*owner, one["type"], nth)] = one

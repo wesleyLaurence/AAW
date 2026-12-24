@@ -37,6 +37,17 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // An equalizer band's dynamics, and the equalizer's times and key
+        // for them. A compressor and others have the keys too, so only a
+        // band's, beside its shape, and an equalizer's, beside its bands,
+        // are dropped.
+        vec![
+            Added { key: "dynamic_db", default: Value::None, beside: Some("shape"), unless: None },
+            Added { key: "threshold_db", default: Value::Float(-30.0), beside: Some("shape"), unless: None },
+            Added { key: "attack_ms", default: Value::Float(5.0), beside: Some("bands"), unless: None },
+            Added { key: "release_ms", default: Value::Float(100.0), beside: Some("bands"), unless: None },
+            Added { key: "sidechain", default: Value::None, beside: Some("bands"), unless: None },
+        ],
         // A return's group. A track and a group have the key too, and a
         // solo, so only a row without a solo, a return's, is dropped.
         vec![Added { key: "group", default: Value::None, beside: Some("automation"), unless: Some("solo") }],

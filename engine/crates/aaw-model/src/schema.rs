@@ -2583,6 +2583,8 @@ impl BandShape {
 /// with `q` its width or its slope; a highpass or a lowpass cuts past its
 /// frequency at `slope_db_per_octave`, with `q` the resonance at its corner,
 /// 0.71 being flat. The field a shape has no use for is kept and ignored.
+/// A bell or a shelf with `dynamic_db` moves its gain by up to that much
+/// while what it hears of its own frequencies passes `threshold_db`.
 #[derive(Clone, Debug)]
 pub struct EqBand {
     pub shape: BandShape,
@@ -2590,10 +2592,12 @@ pub struct EqBand {
     pub gain_db: f64,
     pub q: f64,
     pub slope_db_per_octave: i64,
+    pub dynamic_db: Option<f64>,
+    pub threshold_db: f64,
 }
 
 impl EqBand {
-    const FIELDS: &'static [&'static str] = &["shape", "freq_hz", "gain_db", "q", "slope_db_per_octave"];
+    const FIELDS: &'static [&'static str] = &["shape", "freq_hz", "gain_db", "q", "slope_db_per_octave", "dynamic_db", "threshold_db"];
 
     fn validate(ctx: &mut Ctx, x: &Value) -> Option<EqBand> {
         let f = Fields::of(ctx, x, "EqBand", Self::FIELDS)?;
@@ -2611,6 +2615,8 @@ impl EqBand {
         let gain_db = f.opt(ctx, "gain_db", 0.0, |c, x| v::float(c, x, Bounds::ge_le("-24", "24")));
         let q = f.opt(ctx, "q", 0.71, |c, x| v::float(c, x, Bounds::ge_le("0.1", "18")));
         let slope = f.opt(ctx, "slope_db_per_octave", 12, |c, x| v::literal_int(c, x, &[12, 24, 36, 48]));
+        let dynamic_db = f.opt(ctx, "dynamic_db", None, |c, x| v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("-24", "24"))));
+        let threshold_db = f.opt(ctx, "threshold_db", -30.0, |c, x| v::float(c, x, Bounds::ge_le("-60", "0")));
         f.finish(ctx);
         if ctx.count() > before {
             return None;
@@ -2621,7 +2627,15 @@ impl EqBand {
             gain_db: gain_db?,
             q: q?,
             slope_db_per_octave: slope?,
+            dynamic_db: dynamic_db?,
+            threshold_db: threshold_db?,
         })
+    }
+
+    /// Whether the band's gain follows what it hears: a bell's or a shelf's
+    /// with `dynamic_db`. A pass's is kept and ignored, as its `gain_db` is.
+    pub fn is_dynamic(&self) -> bool {
+        self.dynamic_db.is_some() && !self.shape.is_pass()
     }
 
     /// The second-order sections the band runs as: one for a bell or a
@@ -2643,6 +2657,8 @@ impl EqBand {
         o.req("gain_db", Value::Float(self.gain_db));
         o.float("q", self.q, 0.71);
         o.int("slope_db_per_octave", self.slope_db_per_octave, 12);
+        o.opt("dynamic_db", self.dynamic_db.map(Value::Float));
+        o.float("threshold_db", self.threshold_db, -30.0);
         o.done()
     }
 }
@@ -2653,6 +2669,11 @@ pub struct Eq {
     /// A gain after the bands, in dB.
     pub output_db: f64,
     pub bands: Vec<EqBand>,
+    /// How fast the dynamic bands move and come back.
+    pub attack_ms: f64,
+    pub release_ms: f64,
+    /// The track the dynamic bands hear in place of the input.
+    pub sidechain: Option<String>,
     pub bypass: bool,
 }
 
@@ -3144,9 +3165,11 @@ impl Effect {
         }
     }
 
-    /// The sidechain track of a compressor or a gate, if it names one.
+    /// The sidechain track of a compressor, a gate or an equalizer, if it
+    /// names one.
     pub fn sidechain(&self) -> Option<&str> {
         match self {
+            Effect::Eq(e) => e.sidechain.as_deref().filter(|s| !s.is_empty()),
             Effect::Compressor(c) => c.sidechain.as_deref().filter(|s| !s.is_empty()),
             Effect::Gate(g) => g.sidechain.as_deref().filter(|s| !s.is_empty()),
             _ => None,
@@ -3207,7 +3230,7 @@ impl Effect {
         let before = ctx.count();
         let fields: &'static [&'static str] = match kind {
             "filter" => &["type", "id", "mode", "cutoff_hz", "slope_db_per_octave", "bypass"],
-            "eq" => &["type", "id", "output_db", "bands", "bypass"],
+            "eq" => &["type", "id", "output_db", "bands", "attack_ms", "release_ms", "sidechain", "bypass"],
             "compressor" => &[
                 "type", "id", "threshold_db", "ratio", "attack_ms", "release_ms", "knee_db",
                 "makeup_db", "detector_highpass_hz", "mix_percent", "sidechain", "bypass",
@@ -3267,12 +3290,18 @@ impl Effect {
             "eq" => {
                 let output_db = float(ctx, "output_db", 0.0, Bounds::ge_le("-24", "24"));
                 let bands = f.req(ctx, "bands", |c, x| v::list(c, x, 1, Some(16), EqBand::validate));
+                let attack_ms = float(ctx, "attack_ms", 5.0, Bounds::ge_le("0", "500"));
+                let release_ms = float(ctx, "release_ms", 100.0, Bounds::ge_le("1", "5000"));
+                let sidechain = f.opt(ctx, "sidechain", None, opt_string);
                 let bypass = f.opt(ctx, "bypass", false, v::boolean);
                 (|| {
                     Some(Effect::Eq(Eq {
                         id: id?,
                         output_db: output_db?,
                         bands: bands?,
+                        attack_ms: attack_ms?,
+                        release_ms: release_ms?,
+                        sidechain: sidechain?,
                         bypass: bypass?,
                     }))
                 })()
@@ -3630,6 +3659,9 @@ impl Effect {
             Effect::Eq(e) => {
                 o.float("output_db", e.output_db, 0.0);
                 o.req("bands", list(&e.bands, saved, EqBand::dump));
+                o.float("attack_ms", e.attack_ms, 5.0);
+                o.float("release_ms", e.release_ms, 100.0);
+                o.opt("sidechain", opt_str(&e.sidechain));
             }
             Effect::Compressor(e) => {
                 o.req("threshold_db", Value::Float(e.threshold_db));

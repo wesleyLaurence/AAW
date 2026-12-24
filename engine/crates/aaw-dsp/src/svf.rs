@@ -27,7 +27,61 @@ pub enum Shape {
 }
 
 /// State-variable parameters (g, k, m0, m1, m2) of one section.
-type Tuning = [f64; 5];
+pub type Tuning = [f64; 5];
+
+/// The tuning of a bell or a shelf at `freq_hz` with `gain_db` and `q`, as
+/// the equalizer's bands have it.
+pub fn band_tuning(shape: BandShape, freq_hz: f64, gain_db: f64, q: f64, rate: f64) -> Tuning {
+    let a = 10f64.powf(gain_db / 40.0);
+    let tan = (PI * freq_hz / rate).tan();
+    match shape {
+        BandShape::LowShelf => {
+            let k = 1.0 / q;
+            [tan / a.sqrt(), k, 1.0, k * (a - 1.0), a * a - 1.0]
+        }
+        BandShape::HighShelf => {
+            let k = 1.0 / q;
+            [tan * a.sqrt(), k, a * a, k * (1.0 - a) * a, 1.0 - a * a]
+        }
+        _ => {
+            let k = 1.0 / (q * a);
+            [tan, k, 1.0, k * (a * a - 1.0), 0.0]
+        }
+    }
+}
+
+/// One trapezoidal state-variable section run directly, so that its tuning
+/// may change every frame: its two states stay near the signal's level as
+/// it does.
+#[derive(Clone, Debug)]
+pub struct Trap {
+    pub tuning: Tuning,
+    /// The two integrator states, per channel.
+    pub state: [[f64; 2]; 2],
+}
+
+impl Trap {
+    pub fn new(tuning: Tuning) -> Trap {
+        Trap { tuning, state: [[0.0; 2]; 2] }
+    }
+
+    #[inline]
+    pub fn tick(&mut self, x: Frame) -> Frame {
+        let [g, k, m0, m1, m2] = self.tuning;
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let (a2, a3) = (g * a1, g * g * a1);
+        let mut y = [0.0; 2];
+        for c in 0..2 {
+            let [ic1, ic2] = self.state[c];
+            let v3 = x[c] - ic2;
+            let v1 = a1 * ic1 + a2 * v3;
+            let v2 = ic2 + a2 * ic1 + a3 * v3;
+            self.state[c] = [2.0 * v1 - ic1, 2.0 * v2 - ic2];
+            y[c] = m0 * x[c] + m1 * v1 + m2 * v2;
+        }
+        y
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Section {
@@ -126,20 +180,10 @@ impl Svf {
                     let f = self.params[3 * j].at(tick);
                     let gain = self.params[3 * j + 1].at(tick);
                     let q = self.params[3 * j + 2].at(tick);
-                    let a = 10f64.powf(gain / 40.0);
                     let tan = (PI * f / self.rate).tan();
                     match shape {
-                        BandShape::Bell => {
-                            let k = 1.0 / (q * a);
-                            *pending.next().expect("a section a band") = [tan, k, 1.0, k * (a * a - 1.0), 0.0];
-                        }
-                        BandShape::LowShelf => {
-                            let k = 1.0 / q;
-                            *pending.next().expect("a section a band") = [tan / a.sqrt(), k, 1.0, k * (a - 1.0), a * a - 1.0];
-                        }
-                        BandShape::HighShelf => {
-                            let k = 1.0 / q;
-                            *pending.next().expect("a section a band") = [tan * a.sqrt(), k, a * a, k * (1.0 - a) * a, 1.0 - a * a];
+                        BandShape::Bell | BandShape::LowShelf | BandShape::HighShelf => {
+                            *pending.next().expect("a section a band") = band_tuning(*shape, f, gain, q, self.rate);
                         }
                         // The Butterworth sections of the slope, the last at
                         // the band's resonance, as `biquad::pass_q` lays them out.
@@ -293,6 +337,8 @@ mod tests {
                 gain_db: *gain_db,
                 q: *q,
                 slope_db_per_octave: *slope,
+                dynamic_db: None,
+                threshold_db: -30.0,
             })
             .collect();
         Cascade::new(specs.iter().flat_map(|b| crate::biquad::sections(b, 48000.0)).collect()).process(&mut expected);

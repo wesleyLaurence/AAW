@@ -1,4 +1,4 @@
-"""Filter, eq, compressor, de-esser, gate, limiter and clipper, tested with generated audio.
+"""Filter, eq and its dynamic bands, compressor, de-esser, gate, limiter and clipper, tested with generated audio.
 
 An effect chain is run on its own by rendering a song that plays the test signal
 once on a track with those effects; the track's stem is the chain's output.
@@ -7,6 +7,7 @@ once on a track with those effects; the track's stem is the chain's output.
 import numpy as np
 import pytest
 import soundfile as sf
+import yaml
 from agent_daw.model import load, save, validate
 from agent_daw.perception import listen, oversampled_peak
 from helpers import SR, cli, daw, drum_track, level_db, render, run_chain, stem, tone
@@ -239,6 +240,48 @@ def test_gate_turns_down_what_stays_under_its_threshold(tmp_path):
     (device,) = listen(tmp_path / "keyed" / "out", images=False)["effects"]["tracks"]["chain"]
     assert (device["path"], device["type"], device["keyed_by"]) == ("tracks.chain.effects.g", "gate", "hat")
     assert device["max_gain_reduction_db"] == pytest.approx(40, abs=1e-6)
+
+
+def test_a_dynamic_eq_band_moves_while_it_is_over_its_threshold(tmp_path):
+    """A bell with dynamic_db holds what it hears of its frequency at
+    threshold_db, by dynamic_db at most, and leaves what it does not hear;
+    the eq's sidechain moves it on a key. The report and daw listen say how
+    far it moved; a static eq is not listed."""
+    # A tone at the bell's frequency, 4 dB over its threshold.
+    x = tone(1000, 1.0, amp=0.1)
+    bell = {"shape": "bell", "freq_hz": 1000, "q": 1, "dynamic_db": -6, "threshold_db": -24}
+    spec = {"type": "eq", "id": "tame", "bands": [{"shape": "highpass", "freq_hz": 30}, bell]}
+    y, report = run_chain(tmp_path / "eq", [spec], x)
+    assert report[0]["type"] == "eq"
+    assert report[0]["max_gain_reduction_db"] == pytest.approx(4, abs=0.2)
+    assert tone_db(y, 1000) - tone_db(x, 1000) == pytest.approx(-4, abs=0.2)
+    # A tone at 150 Hz, which the bell hears 16 dB down, passes as it was.
+    low = tone(150, 1.0, amp=0.1)
+    kept, _ = run_chain(tmp_path / "low", [spec], low)
+    assert abs(tone_db(kept, 150) - tone_db(low, 150)) < 0.05
+    written = yaml.safe_load((tmp_path / "eq" / "song.yaml").read_text())["tracks"][0]["effects"][0]
+    assert not {"attack_ms", "release_ms", "sidechain"} & set(written)
+    # Keyed by a loud tone, it moves its whole range on a quiet one.
+    quiet = tone(1000, 1.0, amp=0.01)
+    keyed, _ = run_chain(tmp_path / "keyed", [{**spec, "sidechain": "kick"}], quiet, keys={"kick": tone(1000, 1.0, amp=0.5)})
+    assert tone_db(keyed, 1000) - tone_db(quiet, 1000) == pytest.approx(-6, abs=0.1)
+    # The band's threshold is a lane.
+    lane, _ = run_chain(tmp_path / "lane", [{**spec, "bands": [spec["bands"][0], {**bell, "threshold_db": 0}]}], x,
+                        automation={0: {"bands.1.threshold_db": [(0, -24)]}})
+    assert np.allclose(lane, y, atol=1e-6)
+    (device,) = listen(tmp_path / "keyed" / "out", images=False)["effects"]["tracks"]["chain"]
+    assert (device["path"], device["type"], device["keyed_by"]) == ("tracks.chain.effects.tame", "eq", "kick")
+    # A static eq is not one of the devices that take something off.
+    _, still = run_chain(tmp_path / "still", [{"type": "eq", "bands": [{"shape": "bell", "freq_hz": 1000, "gain_db": -3}]}], x)
+    assert "max_gain_reduction_db" not in still[0]
+    assert listen(tmp_path / "still" / "out", images=False)["effects"]["tracks"] == {}
+    # A pass band has no gain to move: its dynamic_db is kept and ignored, so
+    # a dynamic bell turned into a highpass is a static highpass.
+    passed, kept = run_chain(tmp_path / "pass", [{"type": "eq", "bands": [{**bell, "shape": "highpass", "freq_hz": 30}]}], x)
+    plain, _ = run_chain(tmp_path / "plain", [{"type": "eq", "bands": [{"shape": "highpass", "freq_hz": 30, "q": 1}]}], x)
+    assert np.array_equal(passed, plain)
+    assert "max_gain_reduction_db" not in kept[0]
+    assert listen(tmp_path / "pass" / "out", images=False)["effects"]["tracks"] == {}
 
 
 def test_limiter_ceiling_latency_and_transparency(tmp_path):

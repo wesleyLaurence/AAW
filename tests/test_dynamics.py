@@ -345,3 +345,18 @@ def test_a_limiter_reports_its_reduction_in_the_section_that_is_loud(tmp_path):
     assert change["added"] == ["tracks.line.effects.0", "tracks.line.effects.duck"] and change["removed"] == []
     back = compare(after, folder, images=False)["effects"]
     assert back["removed"] == change["added"] and back["added"] == []
+
+
+def test_compare_matches_an_unnamed_eq_by_its_path():
+    """Only an eq with a dynamic band is listed, so an unnamed one is matched
+    by its path: one made dynamic before it does not take its place."""
+    numbers = lambda most: {"max_gain_reduction_db": most, "mean_gain_reduction_db": 1.0, "fraction_over_1db_reduction": 0.1}
+    b = {"path": "tracks.vox.effects.1", "type": "eq", **numbers(4.0)}
+    a = {"path": "tracks.vox.effects.0", "type": "eq", **numbers(2.0)}
+    before = {"master": [], "tracks": {"vox": [b]}}
+    after = {"master": [], "tracks": {"vox": [a, {**b, **numbers(5.0)}]}}
+    found = dynamics.effects_between(before, after, [])
+    (device,) = found["devices"]
+    assert device["path"] == "tracks.vox.effects.1"
+    assert device["max_gain_reduction_db"]["before"] == 4.0 and device["max_gain_reduction_db"]["after"] == 5.0
+    assert (found["added"], found["removed"]) == (["tracks.vox.effects.0"], [])

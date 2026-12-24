@@ -599,7 +599,7 @@ fn automatable_list(kind: &str) -> String {
 
 /// An equalizer band's automatable fields, addressed as `bands.N.FIELD`.
 pub fn band_params() -> &'static [(&'static str, Domain)] {
-    &[("freq_hz", Domain::Log), ("gain_db", Domain::Linear), ("q", Domain::Log)]
+    &[("freq_hz", Domain::Log), ("gain_db", Domain::Linear), ("q", Domain::Log), ("threshold_db", Domain::Linear)]
 }
 
 /// The range of an automatable effect field; an equalizer band's are under
@@ -611,6 +611,7 @@ pub fn effect_range(kind: &str, field: &str) -> Range {
         ("eq", "gain_db") => Range::closed(-24.0, 24.0),
         ("eq", "q") => Range::closed(0.1, 18.0),
         ("eq", "output_db") => Range::closed(-24.0, 24.0),
+        ("eq", "threshold_db") => Range::closed(-60.0, 0.0),
         ("compressor", "threshold_db") => Range::closed(-60.0, 0.0),
         ("compressor", "makeup_db") => Range::closed(-24.0, 24.0),
         ("clipper", "ceiling_db") => Range::closed(-60.0, 24.0),

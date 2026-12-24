@@ -1251,8 +1251,46 @@ private struct EqPanel: View {
                 }
                 .frame(height: 19)
             }
+            if !pass, let dynamic = field(band, "dynamic_db"), let threshold = field(band, "threshold_db") {
+                dynamicRow(dynamic: dynamic, threshold: threshold)
+            }
         }
         .padding(6)
+    }
+
+    /// The selected band's dynamics, and once a band is dynamic, the
+    /// equalizer's times and key, which all its dynamic bands share.
+    private func dynamicRow(dynamic: FieldView, threshold: FieldView) -> some View {
+        HStack(spacing: 3) {
+            label("Dyn")
+            FieldControl(model: model, effect: effect.key, field: dynamic).frame(width: 74)
+                .help("Dynamic: how far the band's gain moves while what it hears of its own frequencies is over the threshold, down when negative; off for a static band")
+            label("Thr")
+            FieldControl(model: model, effect: effect.key, field: threshold).frame(width: 54)
+                .help("Threshold: the level of the band's own frequencies where it starts to move")
+            LaneMark(model: model, row: chain.row, field: threshold)
+            Spacer(minLength: 0)
+            if EqLayout.anyDynamic(effect.fields),
+               let attack = own("attack_ms"), let release = own("release_ms"), let key = own("sidechain") {
+                label("Att")
+                FieldControl(model: model, effect: effect.key, field: attack).frame(width: 44)
+                    .help("Attack: how fast the dynamic bands move")
+                label("Rel")
+                FieldControl(model: model, effect: effect.key, field: release).frame(width: 48)
+                    .help("Release: how fast the dynamic bands come back")
+                FieldControl(model: model, effect: effect.key, field: key).frame(width: 64)
+                    .help("Key: the track the dynamic bands hear in place of this one")
+            }
+        }
+        .frame(height: 19)
+    }
+
+    private func own(_ name: String) -> FieldView? {
+        effect.fields.first { $0.name == name }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.system(size: 9)).foregroundStyle(.secondary)
     }
 }
 
