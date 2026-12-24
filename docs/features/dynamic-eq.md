@@ -89,13 +89,19 @@ ducks the whole bass.
   they were. A band that never passes its threshold is the same filter as
   the static band. It runs a different structure, so it matches the static
   band to within rounding, not bit for bit.
-- **A pass band cannot be dynamic,** since it has no gain to move. A band
-  with `dynamic_db` of 0 never moves.
+- **A pass band's `dynamic_db` is kept and ignored,** as its `gain_db` is,
+  since it has no gain to move: a dynamic bell turned into a highpass is a
+  static highpass, and turned back it is dynamic again. A band with
+  `dynamic_db` of 0 never moves.
 - **The key is the compressor's:** a track after its inserts, before its
   fader, with the same refusals. An equalizer keyed by a track it is on, on
   the master, or in a Synth patch is refused, as a compressor would be. A key
   on an equalizer with no dynamic band is allowed and does nothing.
 - **No latency.**
+- **`daw compare` matches an eq without an id by its path,** where other
+  devices are matched by their place among their kind, since only an eq with
+  a dynamic band is listed and its place among them moves when another eq
+  gains or loses one.
 
 ## What it does not do
 
@@ -118,7 +124,7 @@ ducks the whole bass.
   a signal that never passes the threshold; it does not depend on block size
   and goes on from another equalizer's state: held by `aaw-dsp`.
 - Through `daw render`: the same on generated audio, with a key; the report's
-  and `daw listen`'s numbers; a pass band with `dynamic_db` refused; a lane on
+  and `daw listen`'s numbers; a pass band's `dynamic_db` ignored; a lane on
   a band's threshold: held by the Python suite.
 - `daw describe effects` says what each field does.
 - The app shows a band's dynamic fields, and the equalizer's times and key

@@ -71,6 +71,10 @@ final class EqLayoutTests: XCTestCase {
         fields[fields.count - 2] = field(0, "dynamic_db", .number(value: -6))
         XCTAssertTrue(EqLayout.anyDynamic(fields))
         XCTAssertEqual(EqLayout.Band.bands(of: fields), bands)
+        // A pass band's dynamic_db is kept and ignored.
+        fields[fields.count - 2] = field(0, "dynamic_db", .absent)
+        fields.append(field(1, "dynamic_db", .number(value: -6)))
+        XCTAssertFalse(EqLayout.anyDynamic(fields))
     }
 
     func testPointsSitAtTheGainOrTheCornerAndReadBackADrag() {

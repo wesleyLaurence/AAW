@@ -275,8 +275,13 @@ def test_a_dynamic_eq_band_moves_while_it_is_over_its_threshold(tmp_path):
     _, still = run_chain(tmp_path / "still", [{"type": "eq", "bands": [{"shape": "bell", "freq_hz": 1000, "gain_db": -3}]}], x)
     assert "max_gain_reduction_db" not in still[0]
     assert listen(tmp_path / "still" / "out", images=False)["effects"]["tracks"] == {}
-    with pytest.raises(ValueError, match="no gain to move"):
-        run_chain(tmp_path / "pass", [{"type": "eq", "bands": [{"shape": "highpass", "freq_hz": 30, "dynamic_db": -6}]}], x)
+    # A pass band has no gain to move: its dynamic_db is kept and ignored, so
+    # a dynamic bell turned into a highpass is a static highpass.
+    passed, kept = run_chain(tmp_path / "pass", [{"type": "eq", "bands": [{**bell, "shape": "highpass", "freq_hz": 30}]}], x)
+    plain, _ = run_chain(tmp_path / "plain", [{"type": "eq", "bands": [{"shape": "highpass", "freq_hz": 30, "q": 1}]}], x)
+    assert np.array_equal(passed, plain)
+    assert "max_gain_reduction_db" not in kept[0]
+    assert listen(tmp_path / "pass" / "out", images=False)["effects"]["tracks"] == {}
 
 
 def test_limiter_ceiling_latency_and_transparency(tmp_path):

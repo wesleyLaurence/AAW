@@ -2632,9 +2632,10 @@ impl EqBand {
         })
     }
 
-    /// Whether the band's gain follows what it hears.
+    /// Whether the band's gain follows what it hears: a bell's or a shelf's
+    /// with `dynamic_db`. A pass's is kept and ignored, as its `gain_db` is.
     pub fn is_dynamic(&self) -> bool {
-        self.dynamic_db.is_some()
+        self.dynamic_db.is_some() && !self.shape.is_pass()
     }
 
     /// The second-order sections the band runs as: one for a bell or a

@@ -981,14 +981,6 @@ pub fn references(p: &Project) -> Result<(), String> {
     let synth_effects = p.tracks.iter().filter_map(|t| t.midi.as_ref().and_then(|m| m.synth()).map(|s| (t.id.as_str(), &s.effects[..])));
     for (name, effects) in owners(p).iter().map(|o| (o.name(), o.effects())).chain(synth_effects) {
         for (_, e, _) in Effect::flat(effects) {
-            if let Effect::Eq(eq) = e {
-                if let Some(j) = eq.bands.iter().position(|b| b.shape.is_pass() && b.is_dynamic()) {
-                    return Err(format!(
-                        "{name}: an eq's band {j} is a {}, which has no gain to move: leave out its dynamic_db",
-                        eq.bands[j].shape.as_str()
-                    ));
-                }
-            }
             if let Effect::Gate(g) = e {
                 if let (Some(high), Some(low)) = (g.detector_highpass_hz, g.detector_lowpass_hz) {
                     if high >= low {

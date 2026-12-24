@@ -57,10 +57,15 @@ enum EqLayout {
         }
     }
 
-    /// Whether any band of an equalizer moves with what it hears: one with
-    /// a `dynamic_db`.
+    /// Whether any band of an equalizer moves with what it hears: a bell or
+    /// a shelf with a `dynamic_db`. A pass band's is kept and ignored.
     static func anyDynamic(_ fields: [FieldView]) -> Bool {
-        fields.contains { $0.name.hasPrefix("bands.") && $0.name.hasSuffix(".dynamic_db") && $0.value != .absent }
+        let bands = Band.bands(of: fields)
+        return fields.contains { field in
+            guard field.name.hasPrefix("bands."), field.name.hasSuffix(".dynamic_db"), field.value != .absent,
+                  let band = field.band.map(Int.init), bands.indices.contains(band) else { return false }
+            return !bands[band].isPass
+        }
     }
 
     // MARK: Responses

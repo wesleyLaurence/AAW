@@ -155,10 +155,14 @@ DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate", "eq")
 
 def dynamic(song) -> bool:
     """Whether an effect as the song has it takes something off: every
-    device of DEVICES does, and an equalizer only with a dynamic band."""
+    device of DEVICES does, and an equalizer only with a dynamic band, a bell
+    or a shelf with dynamic_db; a pass band's is ignored."""
     if song.get("type") != "eq":
         return True
-    return any(band.get("dynamic_db") is not None for band in song.get("bands", []))
+    return any(
+        band.get("dynamic_db") is not None and band.get("shape") not in ("highpass", "lowpass")
+        for band in song.get("bands", [])
+    )
 
 
 def effects(manifest, project) -> dict:
@@ -281,7 +285,7 @@ def hits_between(a, b, sections) -> dict | None:
 def effects_between(a, b, sections) -> dict | None:
     """`effects` in `daw compare`: each compressor, limiter, clipper, de-esser and gate both renders
     have, by its ID, or by its place among its channel's devices of its type
-    when it has none, with what it took off before and after, the largest
+    when it has none (an eq by its path), with what it took off before and after, the largest
     change first, and the paths of those only one render has."""
     if a is None or b is None:
         return None
@@ -296,6 +300,10 @@ def effects_between(a, b, sections) -> dict | None:
             for one in devices:
                 if "id" in one:
                     out[(*owner, "id", one["id"])] = one
+                elif one["type"] == "eq":
+                    # Only an eq with a dynamic band is listed, so its place
+                    # among those listed moves as others gain or lose one.
+                    out[(*owner, "path", one["path"])] = one
                 else:
                     nth = unnamed[one["type"]] = unnamed.get(one["type"], 0) + 1
                     out[(*owner, one["type"], nth)] = one

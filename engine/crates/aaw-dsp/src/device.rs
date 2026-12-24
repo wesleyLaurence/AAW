@@ -692,7 +692,7 @@ mod offline_tests {
 /// Whether an equalizer's band moves with what it hears: a bell or a shelf
 /// with `dynamic_db`.
 fn dynamic(band: &aaw_model::EqBand) -> bool {
-    band.is_dynamic() && !band.shape.is_pass()
+    band.is_dynamic()
 }
 
 #[cfg(test)]
