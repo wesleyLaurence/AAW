@@ -599,7 +599,15 @@ def parser():
         "--ceiling", type=float, default=-0.1, help="The highest sample peak a gain may reach, dBFS"
     )
     export.add_argument("--render", type=Path, help="A render to export instead of the latest")
-    export.add_argument("--replace", action="store_true", help="Write over an existing file")
+    export.add_argument("--replace", action="store_true", help="Write over an existing file, and a version of the name")
+    export.add_argument(
+        "--save-version",
+        metavar="NAME",
+        nargs="?",
+        const="",
+        help="Also save the song the file was cut from as a version, named for the file unless NAME "
+        "is given, to go back to with daw version restore",
+    )
     separate = sub.add_parser(
         "separate",
         help="Take a song apart on this Mac into vocals and instrumental, or drums, bass, "
@@ -796,6 +804,7 @@ def execute(a):
             ceiling=a.ceiling,
             render=a.render,
             replace=a.replace,
+            version=a.save_version,
         )
     from . import library
     from .model import midi

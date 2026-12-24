@@ -164,7 +164,9 @@ Run `daw check PROJECT` before rendering and read each warning's code
 (`daw describe check`); investigate edits with a short section or isolated
 track render. Full mixes point from `renders/latest.json`; previews use
 `renders/latest-preview.json`. `renders/` keeps the newest three full renders
-and three previews, so export a render that is to be kept. `daw listen` and
+and three previews, so export a render that is to be kept; `daw export
+--save-version` also keeps the song it was cut from, which `daw version
+restore` brings back (`daw version --help`). `daw listen` and
 `daw compare` measure audio; do not claim listening when only numerical
 analysis was performed
 (`daw describe listen`). A render's `overlap` names the pairs of stems that put

@@ -190,7 +190,12 @@ def export(
     bars=None,
     section=None,
     sample_rate=None,
+    version=None,
 ):
+    """`version`, a name or "" for the file's own, also saves the song the
+    file was cut from as a version of that name, tied to the file."""
+    from .cli import run_engine
+
     song = load(project)
     # A name alone goes in the project's exports folder, as does no name: the
     # song's title, else its folder's while the title is the one it was made
@@ -217,6 +222,14 @@ def export(
         raise ValueError(f"A {kind} file is at most {COMPRESSED_RATE} Hz")
     if to.exists() and not replace:
         raise ValueError(f"{to} exists; pass --replace to write over it")
+    if version is not None:
+        version = (version or to.stem).strip()
+        # The rule the engine's versions keep, checked before anything is written.
+        if not version or version.startswith(".") or any(c in version for c in "/\\:") or len(version) > 120:
+            raise ValueError(f"{version!r} is not a version name: no slash, colon or leading dot, at most 120 characters")
+        saved = [v["name"] for v in run_engine("version", "list", project)["versions"]]
+        if version in saved and not replace:
+            raise ValueError(f'A version named "{version}" is saved; pass --replace to save over it with the file')
     if ceiling > 0:
         raise ValueError("ceiling must be at most 0 dBFS")
     ranged = any(v is not None for v in (start, end, bars, section))
@@ -340,11 +353,17 @@ def export(
         },
         "warnings": warnings,
     }
+    if version is not None:
+        # The song the file was cut from, kept under the name to go back to.
+        args = ["version", "save", project, version, "--render", folder, "--export", to]
+        saved = run_engine(*args, *(["--replace"] if replace else []))
+        record["version"] = saved["name"]
     # Beside the file, without local paths: what it is and which render it came from.
     note = to.with_name(to.name + ".json")
     note.write_text(json.dumps(record, indent=1) + "\n")
     return {
         **record,
+        **({"version": saved} if version is not None else {}),
         "file": str(to.resolve()),
         "record": str(note.resolve()),
         "render": {**record["render"], "directory": str(folder), "rendered_now": rendered_now},

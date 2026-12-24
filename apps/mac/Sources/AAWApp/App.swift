@@ -265,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The Settings window, made when first opened.
     private var settings: SettingsWindowController?
     private var recentMenu = NSMenu(title: "Open Recent")
+    private var versionsMenu = NSMenu(title: "Revert To")
     /// A scripted run asks nothing: nobody is there to answer.
     private var scripted: Bool { launch.snapshot != nil || launch.measure != nil || launch.export != nil }
     /// A scripted export failed: the run ends with that status after the picture.
@@ -943,12 +944,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recentMenu.delegate = self
         recent.submenu = recentMenu
+        let revert = NSMenuItem(title: "Revert To", action: nil, keyEquivalent: "")
+        versionsMenu.delegate = self
+        revert.submenu = versionsMenu
         add("File", [
             item("New", #selector(newDocument(_:)), "n"),
             item("Open…", #selector(openDocument(_:)), "o"),
             recent,
             .separator(),
             item("Save As…", #selector(SongWindowController.saveDocumentAs(_:)), "S"),
+            item("Save Version…", #selector(SongWindowController.saveVersion(_:))),
+            revert,
             .separator(),
             item("Export Audio…", #selector(SongWindowController.exportAudio(_:)), "R"),
             item("Export MIDI Clip…", #selector(SongWindowController.exportMIDIClip(_:)), "E"),
@@ -1062,6 +1068,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === versionsMenu {
+            updateVersions(menu)
+            return
+        }
         guard menu === recentMenu else { return }
         menu.removeAllItems()
         let entries = index.entries.prefix(Self.recentLimit)
@@ -1078,6 +1088,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let clear = item("Clear Menu", entries.isEmpty ? nil : #selector(clearRecent(_:)))
         clear.target = self
         menu.addItem(clear)
+    }
+}
+
+extension AppDelegate {
+    /// File › Revert To: the front song's saved versions, oldest first, the
+    /// one the song is now checked. Each goes to its song's window.
+    func updateVersions(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let front = (NSApp.mainWindow?.windowController as? SongWindowController)?.model
+        let versions = front?.versions() ?? []
+        for version in versions {
+            let entry = NSMenuItem(title: version.name, action: #selector(SongWindowController.revertToVersion(_:)), keyEquivalent: "")
+            entry.representedObject = version.name
+            entry.state = version.current ? .on : .off
+            entry.toolTip = SongModel.versionTip(version)
+            menu.addItem(entry)
+        }
+        if versions.isEmpty {
+            menu.addItem(NSMenuItem(title: "No Saved Versions", action: nil, keyEquivalent: ""))
+        }
     }
 }
 
@@ -1345,6 +1375,58 @@ final class SongWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
     @objc func saveDocumentAs(_ sender: Any?) {
         saveAs()
+    }
+
+    /// File › Save Version…: asks for a name, "Mix 1" and on, and saves the
+    /// song as it is now under it in the project's versions folder, asking
+    /// before saving over one of the same name.
+    @objc func saveVersion(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let names = model.versions().map(\.name)
+        let alert = NSAlert()
+        alert.messageText = "Save a version of the song"
+        alert.informativeText = "The song as it is now is kept in the project's versions folder under this name. File › Revert To brings it back."
+        let field = NSTextField(string: SongModel.nextVersionName(after: names))
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard names.contains(name) else {
+                save(version: name, replace: false)
+                return
+            }
+            let ask = NSAlert()
+            ask.messageText = "A version named “\(name)” is saved. Do you want to replace it?"
+            ask.informativeText = "Replacing it keeps the song as it is now under that name instead."
+            ask.addButton(withTitle: "Replace").hasDestructiveAction = true
+            ask.addButton(withTitle: "Cancel")
+            ask.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                self?.save(version: name, replace: true)
+            }
+        }
+    }
+
+    private func save(version name: String, replace: Bool) {
+        do {
+            try model.saveVersion(name, replace: replace)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "The version could not be saved as “\(name)”"
+            alert.informativeText = SongModel.reason(error)
+            if let window { alert.beginSheetModal(for: window) }
+        }
+    }
+
+    /// File › Revert To › a version: the song becomes it, as one edit that
+    /// Undo takes back.
+    @objc func revertToVersion(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        model.restoreVersion(name)
     }
 
     /// File › Save As…: asks for a name and a place, and saves the project

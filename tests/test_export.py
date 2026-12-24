@@ -264,3 +264,40 @@ def test_the_name_place_rate_and_depth_are_chosen(song, tmp_path):
     ]:
         code, result = cli("export", song, *bad)
         assert code == 1 and reason in result["error"], (bad, result)
+
+
+def test_a_bounce_saves_its_song_as_a_version_to_go_back_to(song):
+    code, made = cli("export", song, "--to", "Notes 1.wav", "--save-version")
+    assert code == 0, made
+    # Named for the file, with the render it was cut from and the file's hash.
+    version = made["version"]
+    assert version["name"] == "Notes 1" and version["current"]
+    assert version["render_id"] == made["render"]["render_id"]
+    assert version["export"] == {"file": "Notes 1.wav", "sha256": made["sha256"]}
+    record = json.loads((song.parent / "exports" / "Notes 1.wav.json").read_text())
+    assert record["version"] == "Notes 1"
+    assert (song.parent / "versions" / "Notes 1.yaml").is_file()
+
+    # A name is kept: the export is refused before anything is written.
+    code, again = cli("export", song, "--to", "Notes 2.wav", "--save-version", "Notes 1")
+    assert code == 1 and 'A version named "Notes 1" is saved' in again["error"]
+    assert not (song.parent / "exports" / "Notes 2.wav").exists()
+    code, bad = cli("export", song, "--to", "Notes 2.wav", "--save-version", "a/b")
+    assert code == 1 and "not a version name" in bad["error"]
+    assert not (song.parent / "exports" / "Notes 2.wav").exists()
+    # Unless the file and the version are both replaced.
+    daw("set", song, "tracks.beat.gain_db", -12)
+    code, replaced = cli("export", song, "--to", "Notes 1.wav", "--save-version", "--replace")
+    assert code == 0 and replaced["version"]["export"]["sha256"] == replaced["sha256"] != made["sha256"]
+
+    # The song goes back to the first bounce's from the version, as it is
+    # in the render the file came from.
+    daw("version", "save", song, "Notes 0", "--render", made["render"]["directory"])
+    daw("set", song, "tracks.beat.gain_db", 0)
+    restored = daw("version", "restore", song, "Notes 0")
+    assert restored["saved_before"] == "Before Notes 0"
+    assert load(song)["tracks"][1]["gain_db"] == -6
+    assert restored["project_sha256"] == made["render"]["project_sha256"]
+    listed = daw("version", "list", song)["versions"]
+    assert [v["name"] for v in listed] == ["Notes 1", "Notes 0", "Before Notes 0"]
+    assert [v["current"] for v in listed] == [False, True, False]

@@ -110,6 +110,16 @@ is above -1 dBTP, where a decoder can clip what the encoder overshoots.
 The levels are of the audio given to the encoder. A compressed file is not
 decoded and measured again.
 
+## A version with the bounce
+
+`--save-version` also saves the song the file was cut from as a version, named
+for the file ("Notes 1" for `Notes 1.wav`) unless a name is given:
+`--save-version "Notes 1a"`. `daw version restore` brings it back. The version
+keeps the render's ID and the file's name and hash, and the record beside the
+file gains `version`. A name already saved is refused before anything is
+written, unless `--replace`, which replaces the file and the version together.
+See [versions](versions.md).
+
 ## Record
 
 Beside `NAME.EXT` the export writes `NAME.EXT.json`: the file's hash and format,

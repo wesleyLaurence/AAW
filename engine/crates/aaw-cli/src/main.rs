@@ -60,7 +60,7 @@ struct Cli {
 const SECTIONS: &[(&str, &[&str])] = &[
     ("Start", &["describe", "init", "projects", "move", "copy"]),
     ("Read the song", &["inspect", "map", "get", "status", "changes", "timeline", "schedule", "check", "key", "model"]),
-    ("Edit any value", &["set", "toggle", "remove", "apply", "batch", "undo", "redo", "fmt"]),
+    ("Edit any value", &["set", "toggle", "remove", "apply", "batch", "undo", "redo", "version", "fmt"]),
     (
         "Parts of the song",
         &[
@@ -492,6 +492,8 @@ enum Top {
     Marker(MarkerCmd),
     #[command(subcommand)]
     Tempo(TempoCmd),
+    #[command(subcommand)]
+    Version(VersionCmd),
     #[command(subcommand)]
     Range(RangeCmd),
     #[command(subcommand)]
@@ -1714,6 +1716,36 @@ enum TempoCmd {
     },
 }
 
+/// Versions: the whole song saved under a name in the project's versions/
+/// folder, such as the bounce it was exported as ("Mix 1", "Notes 1a"), to go
+/// back to exactly. `daw export --save-version` saves one with its file.
+#[derive(Subcommand)]
+enum VersionCmd {
+    /// Save the song as it is now as NAME. A version of that name is kept
+    /// unless --replace.
+    Save {
+        project: Song,
+        name: String,
+        #[arg(long)]
+        replace: bool,
+        /// Save a render's song instead: a renders/ID folder.
+        #[arg(long)]
+        render: Option<PathBuf>,
+        /// The file exported from the render, whose name and hash the
+        /// version keeps.
+        #[arg(long)]
+        export: Option<PathBuf>,
+    },
+    /// The versions, oldest first: each one's name, when it was saved, the
+    /// render and export it was saved with, and whether the song is it now.
+    List { project: Song },
+    /// Make the song the version NAME again, as one edit that undo takes
+    /// back. The song as it was is saved first as "Before NAME", unless it
+    /// is a saved version already. A frozen track whose file was frozen
+    /// again since comes back unfrozen.
+    Restore { project: Song, name: String },
+}
+
 /// Markers: the notes the person leaves at beats while listening, with M in
 /// the app. `list` reads them with what plays at each.
 #[derive(Subcommand)]
@@ -2104,6 +2136,7 @@ fn headless(project: &Path, request: Request, play: Option<PlayArgs>) -> Result<
                 Command::Markers => Ok(s.markers()),
                 Command::TempoList => Ok(s.tempo_list()),
                 Command::MidiExport { clip, file } => s.export_midi(&clip, &file),
+                Command::VersionList => Ok(s.versions()),
                 Command::Status => {
                     let mut m = s.status();
                     m.insert("playing".into(), json!(false));
@@ -2135,6 +2168,10 @@ fn headless(project: &Path, request: Request, play: Option<PlayArgs>) -> Result<
                 let p = aaw_model::load(project, true).map_err(text)?;
                 aaw_model::save(&p, project).map_err(text)?;
                 Ok(json!({"project": project, "formatted": true}))
+            }
+            Command::VersionSave { name, replace, render, export } => {
+                let s = Session::open(project, false)?;
+                s.save_version(&name, replace, render.as_deref().map(Path::new), export.as_deref().map(Path::new))
             }
             Command::Move { ref to } | Command::Copy { ref to } => {
                 let _lock = lock(project)?;
@@ -3475,6 +3512,23 @@ fn run(cli: &Cli) -> Result<Json> {
                 TempoCmd::Follow { project, clip, by, bar, keep_time } => follow::run(cli, project, clip, *by, *bar, *keep_time),
             }
         }
+        Top::Version(v) => match v {
+            VersionCmd::Save { project, name, replace, render, export } => {
+                let render = render.as_deref().map(absolute).transpose()?;
+                let export = export.as_deref().map(absolute).transpose()?;
+                edit(
+                    project,
+                    C::VersionSave {
+                        name: name.clone(),
+                        replace: *replace,
+                        render,
+                        export,
+                    },
+                )
+            }
+            VersionCmd::List { project } => edit(project, C::VersionList),
+            VersionCmd::Restore { project, name } => edit(project, C::VersionRestore { name: name.clone() }),
+        },
         Top::Marker(m) => match m {
             MarkerCmd::List { project } => edit(project, C::Markers),
             MarkerCmd::Add { project, at, text, id } => edit(
@@ -3609,6 +3663,7 @@ fn name(top: &Top) -> String {
         Top::Lane(_) => group("lane", ""),
         Top::Section(_) => group("section", ""),
         Top::Marker(_) => group("marker", ""),
+        Top::Version(_) => group("version", ""),
         Top::Tempo(_) => group("tempo", ""),
         Top::AudioDevice(_) => group("audio-device", ""),
         Top::Record(_) => group("record", ""),

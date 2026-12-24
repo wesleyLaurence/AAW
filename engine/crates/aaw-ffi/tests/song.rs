@@ -3687,3 +3687,32 @@ fn the_app_quantizes_notes_onto_the_piano_rolls_grid() {
     assert!(song.edit(Edit::NotesQuantize { notes: vec![], grid: "1/4".into(), strength: 100 }, None).unwrap().is_empty());
     assert!(song.edit(Edit::NotesQuantize { notes: vec![early], grid: "0".into(), strength: 100 }, None).is_err());
 }
+
+#[test]
+fn a_version_is_saved_listed_and_restored_from_the_file_menu() {
+    let (dir, _path, song, seen) = open();
+    transport(&seen);
+    assert_eq!(song.versions().unwrap(), []);
+    song.save_version("Mix 1".into(), false).unwrap();
+    assert!(dir.path().join("versions/Mix 1.yaml").is_file());
+    let listed = song.versions().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].name.as_str(), listed[0].current, listed[0].export.clone()), ("Mix 1", true, None));
+    let e = song.save_version("Mix 1".into(), false).unwrap_err();
+    assert!(e.to_string().contains("pass --replace"), "{e}");
+    song.save_version("Mix 1".into(), true).unwrap();
+
+    let track = song.arrangement().tracks[0].key;
+    song.edit(Edit::Gain { row: Row::Track { key: track }, db: -9.0 }, None).unwrap();
+    update(&seen);
+    assert!(!song.versions().unwrap()[0].current);
+    song.restore_version("Mix 1".into()).unwrap();
+    let u = update(&seen);
+    assert_eq!(u.change.label, "Restore version Mix 1");
+    let names: Vec<(String, bool)> = song.versions().unwrap().into_iter().map(|v| (v.name, v.current)).collect();
+    assert_eq!(names, [("Mix 1".to_string(), true), ("Before Mix 1".to_string(), false)]);
+    // One undo step takes it back.
+    song.undo().unwrap();
+    update(&seen);
+    assert!(song.versions().unwrap()[1].current);
+}

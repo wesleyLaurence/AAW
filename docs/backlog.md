@@ -142,8 +142,8 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
 
 ### Working together
 
-- Variations and versions: `daw version save`, and versions the person flips
-  through on the loop.
+- Versions further: versions the person flips through on the loop to compare
+  by ear; one saved from the export sheet in the app; removing one.
 - Markers further: a marker over a range of beats; "done" on one the agent
   answered, drawn dim until the person removes it; who left it, kept with
   it; a marker dropped while playing moved earlier by a reaction's time, if
