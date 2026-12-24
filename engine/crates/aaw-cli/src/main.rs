@@ -251,7 +251,7 @@ enum Top {
     Reference(Forwarded),
     /// Measure a saved render or WAV; writes analysis JSON and images. With
     /// --section ID, one section with its third octaves, resonances, hits
-    /// and what each compressor, limiter, clipper and de-esser took off; with
+    /// and what each compressor, limiter, clipper, de-esser and gate took off; with
     /// --overlap A B, two of its stems by band and section; with
     /// --write-translation, the mix in mono and through a small speaker's
     /// band as two files to hear (daw describe listen).
@@ -1411,7 +1411,7 @@ enum RackCmd {
     /// device named for it with its effects inside, or with --flat its
     /// effects laid in the chain, as one undo step. RACK is a name from
     /// `daw rack list` or a .yaml file. Laid in, an effect whose id the
-    /// chain has is given a number; a compressor's sidechain is kept only
+    /// chain has is given a number; a compressor's or a gate's sidechain is kept only
     /// where the song allows it and the track is there. Into a rack
     /// (OWNER tracks.T.effects.RACK) or a Synth patch the effects are laid
     /// in, since a rack holds no rack.

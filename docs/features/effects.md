@@ -62,6 +62,7 @@ render with and without it and use `daw compare`.
 | `limiter` | `ceiling_db` −24…−0.1, `release_ms`, `lookahead_ms` 0.5–20, `true_peak` ([true-peak-limiter.md](true-peak-limiter.md)) |
 | `clipper` | `ceiling_db` −60…24, `drive_db` 0–36, `knee_db` 0–24, `oversample` 1/2/4 ([clipper.md](clipper.md)) |
 | `de_esser` | `frequency_hz` 2000–16000 (6000 unless given), `threshold_db` −60…0 (−30), `range_db` 0–24 (6), `mode` split/wide, `listen` ([de-esser.md](de-esser.md)) |
+| `gate` | `threshold_db` −60…0 (−40 unless given), `range_db` 0–80 (40), `attack_ms` 0–100 (0.5), `hold_ms` 0–2000 (20), `release_ms` 1–4000 (100), `hysteresis_db` 0–24 (3), `detector_highpass_hz` and `detector_lowpass_hz` 20–20000 or left out, `sidechain` ([gate.md](gate.md)) |
 | `delay` | `time_beats` (0–16, fractions allowed), `feedback_percent` 0–95, `lowcut_hz`, `highcut_hz`, `ping_pong`, `mix_percent` |
 | `reverb` | `decay_seconds` 0.1–12, `predelay_ms` 0–250, `damping_hz` 500–20000, `lowcut_hz` 20–2000, `width_percent`, `mix_percent`, `seed` |
 | `chorus` | `rate_hz` 0.05–10, `depth_ms` 0–20, `delay_ms` 1–40, `mix_percent` (50 unless given) |
@@ -129,6 +130,15 @@ render with and without it and use `daw compare`.
   `listen` plays what the detector hears. No latency; a band that stays under
   the threshold passes bit-identical. `threshold_db` and `range_db` can be
   automated. See [de-esser.md](de-esser.md).
+- **gate**: added December 24, 2026. It opens when what its detector hears
+  reaches `threshold_db`, stays open while the level is within
+  `hysteresis_db` under it, and closes once the level has stayed further under
+  for `hold_ms`, turning the signal down by `range_db`. `attack_ms` and
+  `release_ms` are the times to open and close all the way, at a constant
+  rate in dB. The detector is the compressor's, on the input or the
+  `sidechain` track's key, through an optional highpass and lowpass. Fully
+  open it passes its input bit-identical; it starts closed; no latency.
+  `threshold_db` and `range_db` can be automated. See [gate.md](gate.md).
 - **delay**: feedback delay synced to the session tempo. `time_beats` is the
   spacing of the echoes in quarter-note beats (`3/4` is a dotted eighth) and must
   come to between 1 ms and 10 s at the session tempo. Each repeat is

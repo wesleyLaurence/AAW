@@ -192,9 +192,11 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   bandlimited triangle; a locate that carries a chased voice's oscillator
   phases and filter state as a render has them.
 - Glide and a sustain loop on the sampler.
-- More effects: phaser, gate, transient shaper, multiband compressor, pitch
+- More effects: phaser, transient shaper, multiband compressor, pitch
   shift; an oversampled overdrive and saturation, as the clipper is, if what
-  folds back is heard ([overdrive](features/overdrive.md)). What a clipper is
+  folds back is heard ([overdrive](features/overdrive.md)). A look-ahead on the
+  gate if a hit's first half-millisecond turned down is heard, a flip to duck,
+  and its detector to listen to ([gate](features/gate.md)). What a clipper is
   taking off shown in its panel while the song plays,
   which only a render's report says today; and, if its last clip is heard, a
   switch to leave it out before a limiter, or more passes of the oversampled

@@ -431,7 +431,7 @@ def parser():
         "--section",
         metavar="ID",
         help="One section of the mix and of each stem, with its third octaves, "
-        "resonances, hits and what each compressor, limiter, clipper and de-esser took off, in place of "
+        "resonances, hits and what each compressor, limiter, clipper, de-esser and gate took off, in place of "
         "the report (daw describe listen)",
     )
     listen.add_argument(

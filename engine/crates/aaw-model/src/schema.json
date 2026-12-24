@@ -750,6 +750,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -779,6 +780,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -1147,6 +1151,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -1176,6 +1181,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -1380,6 +1388,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -1409,6 +1418,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2150,6 +2162,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2179,6 +2192,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2664,6 +2680,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2690,6 +2707,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -2941,6 +2961,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -2970,6 +2991,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"
@@ -3462,6 +3486,121 @@
       "title": "DeEsser",
       "type": "object"
     },
+    "Gate": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "gate",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "threshold_db": {
+          "default": -40,
+          "maximum": 0,
+          "minimum": -60,
+          "title": "Threshold Db",
+          "type": "number"
+        },
+        "range_db": {
+          "default": 40,
+          "maximum": 80,
+          "minimum": 0,
+          "title": "Range Db",
+          "type": "number"
+        },
+        "attack_ms": {
+          "default": 0.5,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Attack Ms",
+          "type": "number"
+        },
+        "hold_ms": {
+          "default": 20,
+          "maximum": 2000,
+          "minimum": 0,
+          "title": "Hold Ms",
+          "type": "number"
+        },
+        "release_ms": {
+          "default": 100,
+          "maximum": 4000,
+          "minimum": 1,
+          "title": "Release Ms",
+          "type": "number"
+        },
+        "hysteresis_db": {
+          "default": 3,
+          "maximum": 24,
+          "minimum": 0,
+          "title": "Hysteresis Db",
+          "type": "number"
+        },
+        "detector_highpass_hz": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detector Highpass Hz"
+        },
+        "detector_lowpass_hz": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detector Lowpass Hz"
+        },
+        "sidechain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sidechain"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Gate",
+      "type": "object"
+    },
     "Rack": {
       "additionalProperties": false,
       "properties": {
@@ -3506,6 +3645,7 @@
                 "limiter": "#/$defs/Limiter",
                 "clipper": "#/$defs/Clipper",
                 "de_esser": "#/$defs/DeEsser",
+                "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
                 "saturation": "#/$defs/Saturation",
@@ -3533,6 +3673,9 @@
               },
               {
                 "$ref": "#/$defs/DeEsser"
+              },
+              {
+                "$ref": "#/$defs/Gate"
               },
               {
                 "$ref": "#/$defs/Delay"

@@ -91,7 +91,7 @@ fn engine_hash() -> Result<String, String> {
     Ok(hex(&Sha256::digest(&bytes)))
 }
 
-/// A compressor's, limiter's, clipper's or de-esser's reduction over some frames, as the report
+/// A compressor's, limiter's, clipper's, de-esser's or gate's reduction over some frames, as the report
 /// names it.
 fn reduction(r: &Reduction) -> Vec<(&'static str, Value)> {
     vec![
@@ -102,7 +102,7 @@ fn reduction(r: &Reduction) -> Vec<(&'static str, Value)> {
 }
 
 /// A device's entry in the report, as `Device.report`: its ID if the song
-/// gives it one, and a compressor's, limiter's, clipper's or de-esser's reduction over the song and
+/// gives it one, and a compressor's, limiter's, clipper's, de-esser's or gate's reduction over the song and
 /// over each of its `sections` that holds a frame.
 /// A chain's effects as the report lists them, in the document's order: a
 /// rack as an entry of its own with its effects under it, each read from
@@ -294,7 +294,7 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
     let frames = (last - first).max(0) as usize;
     let names = program.stems();
     let mut renderer = Renderer::new(program.clone(), 0, opts.block_size);
-    // Each compressor, limiter, clipper and de-esser says what it took off in each section.
+    // Each compressor, limiter, clipper, de-esser and gate says what it took off in each section.
     let spans: Vec<(i64, i64)> = p
         .sections
         .iter()

@@ -1,4 +1,4 @@
-//! What a compressor's, a limiter's, a clipper's or a de-esser's panel shows while the
+//! What a compressor's, a limiter's, a clipper's, a de-esser's or a gate's panel shows while the
 //! song plays: the level reaching it, the level leaving it and the gain it
 //! takes off, a hop each `HOP_FRAMES` frames, in a ring the app reads.
 //!

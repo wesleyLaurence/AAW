@@ -572,6 +572,7 @@ pub fn effect_params(kind: &str) -> &'static [(&'static str, Domain)] {
         "compressor" => &[("threshold_db", Domain::Linear), ("makeup_db", Domain::Linear), ("mix_percent", Domain::Linear)],
         "clipper" => &[("ceiling_db", Domain::Linear), ("drive_db", Domain::Linear), ("knee_db", Domain::Linear)],
         "de_esser" => &[("threshold_db", Domain::Linear), ("range_db", Domain::Linear)],
+        "gate" => &[("threshold_db", Domain::Linear), ("range_db", Domain::Linear)],
         "delay" => &[("feedback_percent", Domain::Linear), ("mix_percent", Domain::Linear)],
         "reverb" => &[("mix_percent", Domain::Linear)],
         "chorus" => &[("rate_hz", Domain::Log), ("depth_ms", Domain::Linear), ("delay_ms", Domain::Linear), ("mix_percent", Domain::Linear)],
@@ -617,6 +618,8 @@ pub fn effect_range(kind: &str, field: &str) -> Range {
         ("clipper", "knee_db") => Range::closed(0.0, 24.0),
         ("de_esser", "threshold_db") => Range::closed(-60.0, 0.0),
         ("de_esser", "range_db") => Range::closed(0.0, 24.0),
+        ("gate", "threshold_db") => Range::closed(-60.0, 0.0),
+        ("gate", "range_db") => Range::closed(0.0, 80.0),
         ("delay", "feedback_percent") => Range::closed(0.0, 95.0),
         ("chorus", "rate_hz") => Range::closed(0.05, 10.0),
         ("chorus", "depth_ms") => Range::closed(0.0, 20.0),
@@ -964,8 +967,8 @@ pub fn references(p: &Project) -> Result<(), String> {
     for t in &p.tracks {
         visit(&t.id, &graph, &mut visiting, &mut visited)?;
     }
-    if p.master.effects.iter().any(|e| e.sidechain().is_some()) {
-        return Err("Master compressor cannot use a sidechain".into());
+    if let Some(e) = p.master.effects.iter().find(|e| e.sidechain().is_some()) {
+        return Err(format!("Master {} cannot use a sidechain", e.kind()));
     }
     // A delay's time is checked at the song's slowest and fastest tempos.
     let map = p.tempo_map();
@@ -977,6 +980,17 @@ pub fn references(p: &Project) -> Result<(), String> {
     let synth_effects = p.tracks.iter().filter_map(|t| t.midi.as_ref().and_then(|m| m.synth()).map(|s| (t.id.as_str(), &s.effects[..])));
     for (name, effects) in owners(p).iter().map(|o| (o.name(), o.effects())).chain(synth_effects) {
         for (_, e, _) in Effect::flat(effects) {
+            if let Effect::Gate(g) = e {
+                if let (Some(high), Some(low)) = (g.detector_highpass_hz, g.detector_lowpass_hz) {
+                    if high >= low {
+                        return Err(format!(
+                            "{name}: a gate's detector_highpass_hz ({}) must be under its detector_lowpass_hz ({}), or its detector hears next to nothing",
+                            format_g(high, 6),
+                            format_g(low, 6)
+                        ));
+                    }
+                }
+            }
             if let Effect::Delay(d) = e {
                 for tempo in &tempos {
                     let seconds = d.time_exact() * BigRational::from_integer(60.into()) / tempo;

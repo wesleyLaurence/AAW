@@ -27,6 +27,7 @@ tracks:
       - {type: limiter}
       - {type: clipper}
       - {type: de_esser}
+      - {type: gate}
       - {type: delay, time_beats: 1}
       - {type: reverb}
       - {type: chorus}

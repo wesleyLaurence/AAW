@@ -848,7 +848,7 @@ private struct DevicePanel: View {
         .frame(width: Self.folded, height: height, alignment: .top)
         .background(Color(nsColor: selected ? Theme.gray(0.3) : Theme.gray(0.24)))
         .overlay(alignment: .trailing) {
-            // A folded compressor, limiter, clipper or de-esser keeps a bar of what it takes off.
+            // A folded compressor, limiter, clipper, de-esser or gate keeps a bar of what it takes off.
             if !effect.bypass, effect.kind == "compressor" || DynamicsLayout.metered.contains(effect.kind) {
                 DynamicsDrawing(model: model, effect: effect, style: .strip)
                     .frame(width: 3)
@@ -873,6 +873,7 @@ private struct DevicePanel: View {
         switch effect.kind {
         case "eq": EqPanel.width
         case "compressor": 420 + Self.width - 12
+        case "gate": 2 * (Self.width - 12) + 50
         case _ where DynamicsLayout.metered.contains(effect.kind): Self.width + 50
         default: Self.width
         }
@@ -886,7 +887,34 @@ private struct DevicePanel: View {
     /// A compressor's fields in two columns, the second from its detector's
     /// highpass on, so all of them fit the shortest panel.
     private var compressorFields: some View {
-        let split = effect.fields.firstIndex { $0.name == "detector_highpass_hz" } ?? effect.fields.count
+        columns(from: "detector_highpass_hz")
+    }
+
+    /// A metered effect's fields: a gate's in two columns, the second from
+    /// its hysteresis on, as a compressor's are; the others' in one.
+    @ViewBuilder private var meteredFields: some View {
+        if effect.kind == "gate" {
+            columns(from: "hysteresis_db")
+        } else {
+            fields
+        }
+    }
+
+    /// What a metered effect's meter shows, for its help.
+    static func meterHelp(_ kind: String) -> String {
+        switch kind {
+        case "de_esser":
+            "What its detector hears over its frequency, with the threshold marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play"
+        case "gate":
+            "What its detector hears, its key or its input through its filters, with the threshold that opens it marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play"
+        default:
+            "The level reaching it, with its ceiling marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play"
+        }
+    }
+
+    /// The fields in two columns, the second from the field named `name` on.
+    private func columns(from name: String) -> some View {
+        let split = effect.fields.firstIndex { $0.name == name } ?? effect.fields.count
         return HStack(alignment: .top, spacing: 0) {
             rows(Array(effect.fields[..<split])).frame(width: Self.width - 12)
             rows(Array(effect.fields[split...])).frame(width: Self.width - 12)
@@ -991,14 +1019,12 @@ private struct DevicePanel: View {
                     }
                 } else if DynamicsLayout.metered.contains(effect.kind) {
                     HStack(alignment: .top, spacing: 0) {
-                        fields
+                        meteredFields
                         DynamicsDrawing(model: model, effect: effect, style: .meter)
                             .frame(width: 44)
                             .frame(maxHeight: .infinity)
                             .padding([.trailing, .vertical], 6)
-                            .help(effect.kind == "de_esser"
-                                ? "What its detector hears over its frequency, with the threshold marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play"
-                                : "The level reaching it, with its ceiling marked, and the gain it takes off falling from the top; the number is the most taken off since a click or a play")
+                            .help(Self.meterHelp(effect.kind))
                     }
                 } else {
                     fields

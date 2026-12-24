@@ -1873,7 +1873,8 @@ impl Synth {
             count("macros", synth.macros.len(), 0, Self::MAX_MACROS)?;
             if let Some(e) = synth.effects.iter().find(|e| e.sidechain().is_some()) {
                 return Err(format!(
-                    "A compressor inside a patch has no sidechain ({}): the patch's effects hear only the synth",
+                    "A {} inside a patch has no sidechain ({}): the patch's effects hear only the synth",
+                    e.kind(),
                     e.sidechain().unwrap_or_default()
                 ));
             }
@@ -2785,6 +2786,26 @@ pub struct DeEsser {
     pub bypass: bool,
 }
 
+/// A gate: what its detector hears, its input or a sidechain's key through
+/// an optional highpass and lowpass, against `threshold_db`. It opens there,
+/// stays open within `hysteresis_db` under it, and closes `hold_ms` after the
+/// level falls further, turning the signal down by `range_db`; `attack_ms` and
+/// `release_ms` are the times to open and close all the way.
+#[derive(Clone, Debug)]
+pub struct Gate {
+    pub id: Option<String>,
+    pub threshold_db: f64,
+    pub range_db: f64,
+    pub attack_ms: f64,
+    pub hold_ms: f64,
+    pub release_ms: f64,
+    pub hysteresis_db: f64,
+    pub detector_highpass_hz: Option<f64>,
+    pub detector_lowpass_hz: Option<f64>,
+    pub sidechain: Option<String>,
+    pub bypass: bool,
+}
+
 /// A stereo chorus: each channel through a delay of `delay_ms` moved by
 /// `depth_ms` either side at `rate_hz`, the right channel a quarter cycle
 /// behind the left, mixed under the dry signal.
@@ -2936,6 +2957,7 @@ pub enum Effect {
     Limiter(Limiter),
     Clipper(Clipper),
     DeEsser(DeEsser),
+    Gate(Gate),
     Delay(Delay),
     Reverb(Reverb),
     Chorus(Chorus),
@@ -2947,7 +2969,7 @@ pub enum Effect {
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 15] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "delay", "reverb", "chorus", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 16] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -2979,6 +3001,7 @@ impl Effect {
             Effect::Limiter(_) => "limiter",
             Effect::Clipper(_) => "clipper",
             Effect::DeEsser(_) => "de_esser",
+            Effect::Gate(_) => "gate",
             Effect::Delay(_) => "delay",
             Effect::Reverb(_) => "reverb",
             Effect::Chorus(_) => "chorus",
@@ -3001,6 +3024,7 @@ impl Effect {
             Effect::Limiter(x) => x.bypass = bypass,
             Effect::Clipper(x) => x.bypass = bypass,
             Effect::DeEsser(x) => x.bypass = bypass,
+            Effect::Gate(x) => x.bypass = bypass,
             Effect::Delay(x) => x.bypass = bypass,
             Effect::Reverb(x) => x.bypass = bypass,
             Effect::Chorus(x) => x.bypass = bypass,
@@ -3086,6 +3110,7 @@ impl Effect {
             Effect::Limiter(e) => e.id.as_deref(),
             Effect::Clipper(e) => e.id.as_deref(),
             Effect::DeEsser(e) => e.id.as_deref(),
+            Effect::Gate(e) => e.id.as_deref(),
             Effect::Delay(e) => e.id.as_deref(),
             Effect::Reverb(e) => e.id.as_deref(),
             Effect::Chorus(e) => e.id.as_deref(),
@@ -3106,6 +3131,7 @@ impl Effect {
             Effect::Limiter(e) => e.bypass,
             Effect::Clipper(e) => e.bypass,
             Effect::DeEsser(e) => e.bypass,
+            Effect::Gate(e) => e.bypass,
             Effect::Delay(e) => e.bypass,
             Effect::Reverb(e) => e.bypass,
             Effect::Chorus(e) => e.bypass,
@@ -3118,10 +3144,11 @@ impl Effect {
         }
     }
 
-    /// The sidechain track of a compressor, if it names one.
+    /// The sidechain track of a compressor or a gate, if it names one.
     pub fn sidechain(&self) -> Option<&str> {
         match self {
             Effect::Compressor(c) => c.sidechain.as_deref().filter(|s| !s.is_empty()),
+            Effect::Gate(g) => g.sidechain.as_deref().filter(|s| !s.is_empty()),
             _ => None,
         }
     }
@@ -3166,7 +3193,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'delay', 'reverb', 'chorus', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3188,6 +3215,10 @@ impl Effect {
             "limiter" => &["type", "id", "ceiling_db", "release_ms", "lookahead_ms", "true_peak", "bypass"],
             "clipper" => &["type", "id", "ceiling_db", "drive_db", "knee_db", "oversample", "bypass"],
             "de_esser" => &["type", "id", "frequency_hz", "threshold_db", "range_db", "mode", "listen", "bypass"],
+            "gate" => &[
+                "type", "id", "threshold_db", "range_db", "attack_ms", "hold_ms", "release_ms", "hysteresis_db",
+                "detector_highpass_hz", "detector_lowpass_hz", "sidechain", "bypass",
+            ],
             "delay" => &[
                 "type", "id", "time_beats", "feedback_percent", "lowcut_hz", "highcut_hz",
                 "ping_pong", "mix_percent", "bypass",
@@ -3326,6 +3357,37 @@ impl Effect {
                         range_db: range_db?,
                         mode: mode?,
                         listen: listen?,
+                        bypass: bypass?,
+                    }))
+                })()
+            }
+            "gate" => {
+                let threshold_db = float(ctx, "threshold_db", -40.0, Bounds::ge_le("-60", "0"));
+                let range_db = float(ctx, "range_db", 40.0, Bounds::ge_le("0", "80"));
+                let attack_ms = float(ctx, "attack_ms", 0.5, Bounds::ge_le("0", "100"));
+                let hold_ms = float(ctx, "hold_ms", 20.0, Bounds::ge_le("0", "2000"));
+                let release_ms = float(ctx, "release_ms", 100.0, Bounds::ge_le("1", "4000"));
+                let hysteresis_db = float(ctx, "hysteresis_db", 3.0, Bounds::ge_le("0", "24"));
+                let detector_highpass_hz = f.opt(ctx, "detector_highpass_hz", None, |c, x| {
+                    v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "20000")))
+                });
+                let detector_lowpass_hz = f.opt(ctx, "detector_lowpass_hz", None, |c, x| {
+                    v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "20000")))
+                });
+                let sidechain = f.opt(ctx, "sidechain", None, opt_string);
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                (|| {
+                    Some(Effect::Gate(Gate {
+                        id: id?,
+                        threshold_db: threshold_db?,
+                        range_db: range_db?,
+                        attack_ms: attack_ms?,
+                        hold_ms: hold_ms?,
+                        release_ms: release_ms?,
+                        hysteresis_db: hysteresis_db?,
+                        detector_highpass_hz: detector_highpass_hz?,
+                        detector_lowpass_hz: detector_lowpass_hz?,
+                        sidechain: sidechain?,
                         bypass: bypass?,
                     }))
                 })()
@@ -3606,6 +3668,17 @@ impl Effect {
                 o.float("range_db", e.range_db, 6.0);
                 o.str("mode", e.mode.as_str(), "split");
                 o.bool("listen", e.listen, false);
+            }
+            Effect::Gate(e) => {
+                o.float("threshold_db", e.threshold_db, -40.0);
+                o.float("range_db", e.range_db, 40.0);
+                o.float("attack_ms", e.attack_ms, 0.5);
+                o.float("hold_ms", e.hold_ms, 20.0);
+                o.float("release_ms", e.release_ms, 100.0);
+                o.float("hysteresis_db", e.hysteresis_db, 3.0);
+                o.opt("detector_highpass_hz", e.detector_highpass_hz.map(Value::Float));
+                o.opt("detector_lowpass_hz", e.detector_lowpass_hz.map(Value::Float));
+                o.opt("sidechain", opt_str(&e.sidechain));
             }
             Effect::Reverb(e) => {
                 o.float("decay_seconds", e.decay_seconds, 1.5);
