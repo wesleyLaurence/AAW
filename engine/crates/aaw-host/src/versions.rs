@@ -55,11 +55,14 @@ pub fn name(given: &str) -> Result<String> {
     if name.starts_with('.') || name.contains(['/', '\\', ':']) || name.chars().any(char::is_control) {
         return Err(format!("{given:?} is not a version name: no slash, colon or leading dot"));
     }
-    if name.chars().count() > 120 {
-        return Err("A version name is at most 120 characters".into());
+    if name.chars().count() > MAX_NAME {
+        return Err(format!("A version name is at most {MAX_NAME} characters"));
     }
     Ok(name.to_string())
 }
+
+/// The longest a version's name is, in characters.
+pub const MAX_NAME: usize = 120;
 
 fn files(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
     let f = folder(dir);
@@ -80,17 +83,23 @@ pub fn save(
     replace: bool,
     render_id: Option<String>,
     export: Option<Export>,
+    played: Option<BTreeMap<String, String>>,
 ) -> Result<Record> {
     let name = name(given)?;
     let (yaml, json_file) = files(dir, &name);
     if yaml.is_file() && !replace {
         return Err(format!("A version named {name:?} is saved; pass --replace to save over it"));
     }
+    // The hash of each frozen file the song plays: the render's, when it is
+    // a render's song, since a file frozen again since is another; else the
+    // file's now. A track left out, its file missing, comes back unfrozen.
     let mut frozen = BTreeMap::new();
-    for t in &project.tracks {
-        if let Some(f) = &t.frozen {
-            let path = dir.join(&f.path);
-            let sha = aaw_model::digest(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    for t in project.tracks.iter().filter(|t| t.frozen.is_some()) {
+        let sha = match &played {
+            Some(hashes) => hashes.get(&t.id).cloned(),
+            None => t.frozen.as_ref().and_then(|f| aaw_model::digest(&dir.join(&f.path)).ok()),
+        };
+        if let Some(sha) = sha {
             frozen.insert(t.id.clone(), sha);
         }
     }
@@ -150,9 +159,18 @@ pub fn matching(dir: &Path, project: &Project) -> Option<String> {
     records(dir).into_iter().rev().find(|r| now.contains(&r.project_sha256)).map(|r| r.name)
 }
 
-/// A name for a version not yet saved: `base`, or `base 2`, `base 3`…
+/// A name for a version not yet saved: `base`, or `base 2`, `base 3`…,
+/// the base cut short where the number would pass the longest name.
 pub fn free_name(dir: &Path, base: &str) -> String {
-    (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|n| !exists(dir, n)).expect("a name is free")
+    (1u64..)
+        .map(|n| {
+            let suffix = if n == 1 { String::new() } else { format!(" {n}") };
+            let room = MAX_NAME - suffix.chars().count();
+            let cut: String = base.chars().take(room).collect();
+            format!("{}{suffix}", cut.trim_end())
+        })
+        .find(|n| !exists(dir, n))
+        .expect("a name is free")
 }
 
 /// A saved version's song and record. A frozen track whose file is missing

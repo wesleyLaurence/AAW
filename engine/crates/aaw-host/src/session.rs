@@ -492,7 +492,7 @@ impl Session {
             let now = &self.doc.project;
             if self.doc.yaml.as_str() != aaw_model::to_yaml(&project) && crate::versions::matching(&self.dir, now).is_none() {
                 let before = crate::versions::free_name(&self.dir, &format!("Before {}", crate::versions::name(name)?));
-                crate::versions::save(&self.dir, &before, now, false, None, None)?;
+                crate::versions::save(&self.dir, &before, now, false, None, None, None)?;
                 outcome.report.insert("saved_before".into(), json!(before));
             }
         }
@@ -602,8 +602,8 @@ impl Session {
     /// Saves the song as the version `name`, or with `render` that render's
     /// song, with `export` the file exported from it.
     pub fn save_version(&self, name: &str, replace: bool, render: Option<&Path>, export: Option<&Path>) -> Result<Json> {
-        let (project, render_id) = match render {
-            None => (self.doc.project.as_ref().clone(), None),
+        let (project, render_id, played) = match render {
+            None => (self.doc.project.as_ref().clone(), None, None),
             Some(folder) => {
                 let snapshot = folder.join("song.snapshot.yaml");
                 let text = std::fs::read_to_string(&snapshot).map_err(|e| format!("Not a render: {}: {e}", snapshot.display()))?;
@@ -612,7 +612,13 @@ impl Session {
                     .ok()
                     .and_then(|t| serde_json::from_str(&t).ok())
                     .unwrap_or_default();
-                (project, report["render_id"].as_str().map(str::to_string))
+                // The frozen files the render played; none known from a render
+                // made before the report kept them.
+                let played = report["frozen_sha256"]
+                    .as_object()
+                    .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+                    .unwrap_or_default();
+                (project, report["render_id"].as_str().map(str::to_string), Some(played))
             }
         };
         let export = match export {
@@ -622,7 +628,7 @@ impl Session {
                 sha256: aaw_model::digest(file).map_err(|e| format!("{}: {e}", file.display()))?,
             }),
         };
-        let record = crate::versions::save(&self.dir, name, &project, replace, render_id, export)?;
+        let record = crate::versions::save(&self.dir, name, &project, replace, render_id, export, played)?;
         let mut reply = serde_json::to_value(&record).expect("a record serializes");
         reply["file"] = json!(crate::versions::folder(&self.dir).join(format!("{}.yaml", record.name)));
         reply["current"] = json!(aaw_model::fingerprints(&self.doc.project).contains(&record.project_sha256));

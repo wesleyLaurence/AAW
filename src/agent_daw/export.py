@@ -225,10 +225,12 @@ def export(
     if version is not None:
         version = (version or to.stem).strip()
         # The rule the engine's versions keep, checked before anything is written.
-        if not version or version.startswith(".") or any(c in version for c in "/\\:") or len(version) > 120:
+        control = any(ord(c) < 32 or 127 <= ord(c) < 160 for c in version)
+        if not version or version.startswith(".") or control or any(c in version for c in "/\\:") or len(version) > 120:
             raise ValueError(f"{version!r} is not a version name: no slash, colon or leading dot, at most 120 characters")
-        saved = [v["name"] for v in run_engine("version", "list", project)["versions"]]
-        if version in saved and not replace:
+        # As the disk finds the file: "notes 1" is "Notes 1" on a Mac.
+        saved = [v["name"].casefold() for v in run_engine("version", "list", project)["versions"]]
+        if version.casefold() in saved and not replace:
             raise ValueError(f'A version named "{version}" is saved; pass --replace to save over it with the file')
     if ceiling > 0:
         raise ValueError("ceiling must be at most 0 dBFS")
@@ -356,7 +358,12 @@ def export(
     if version is not None:
         # The song the file was cut from, kept under the name to go back to.
         args = ["version", "save", project, version, "--render", folder, "--export", to]
-        saved = run_engine(*args, *(["--replace"] if replace else []))
+        try:
+            saved = run_engine(*args, *(["--replace"] if replace else []))
+        except ValueError:
+            # Refused after all: the file goes too, so nothing is left half made.
+            to.unlink(missing_ok=True)
+            raise
         record["version"] = saved["name"]
     # Beside the file, without local paths: what it is and which render it came from.
     note = to.with_name(to.name + ".json")

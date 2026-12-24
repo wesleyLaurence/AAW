@@ -402,6 +402,8 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
         let digest = aaw_model::digest(&directory.join(path)).map_err(|e| format!("{}: frozen file {path}: {e}", t.id))?;
         frozen.push((t.id.as_str(), Value::str(&digest)));
     }
+    // Kept in the report too, for a version saved from the render.
+    let frozen_sha256 = (!frozen.is_empty()).then(|| dict(frozen.clone()));
     if !frozen.is_empty() {
         identity.push(("frozen", dict(frozen)));
     }
@@ -552,7 +554,7 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
     };
     let project_file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mix_digest = aaw_model::digest(&mix_path).map_err(|e| e.to_string())?;
-    let manifest = dict(vec![
+    let mut manifest = vec![
         ("engine_version", Value::str(env!("CARGO_PKG_VERSION"))),
         ("engine", Value::str("rust")),
         ("platform", Value::str(&format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH))),
@@ -587,7 +589,13 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
             "pitch_policy",
             Value::str("bandlimited repitch; pitch changes duration; source_bpm repitches, or stretches in time at the same pitch where the pad's stretch is preserve_pitch; an audio clip's transpose repitches, or with preserve_pitch or preserve_formants is moved by the stretcher at its length"),
         ),
-    ]);
+    ];
+    if let Some(f) = frozen_sha256 {
+        // Beside the samples' hashes: the frozen files the render played.
+        let at = manifest.iter().position(|(k, _)| *k == "sample_sha256").map_or(manifest.len(), |i| i + 1);
+        manifest.insert(at, ("frozen_sha256", f));
+    }
+    let manifest = dict(manifest);
     write_text(&output.join("report.json"), &(json_dumps_indent(&manifest) + "\n"))?;
     aaw_model::save(&p, &output.join("song.snapshot.yaml")).map_err(|e| e.to_string())?;
     let latest = if opts.track.is_none() && opts.section.is_none() {

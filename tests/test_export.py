@@ -282,6 +282,9 @@ def test_a_bounce_saves_its_song_as_a_version_to_go_back_to(song):
     code, again = cli("export", song, "--to", "Notes 2.wav", "--save-version", "Notes 1")
     assert code == 1 and 'A version named "Notes 1" is saved' in again["error"]
     assert not (song.parent / "exports" / "Notes 2.wav").exists()
+    code, again = cli("export", song, "--to", "notes 1b.wav", "--save-version", "notes 1")
+    assert code == 1 and "is saved" in again["error"]
+    assert not (song.parent / "exports" / "notes 1b.wav").exists()
     code, bad = cli("export", song, "--to", "Notes 2.wav", "--save-version", "a/b")
     assert code == 1 and "not a version name" in bad["error"]
     assert not (song.parent / "exports" / "Notes 2.wav").exists()

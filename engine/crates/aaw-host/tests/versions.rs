@@ -174,3 +174,65 @@ fn a_frozen_track_comes_back_frozen_only_to_its_own_file() {
     assert_eq!(get(&s, "tracks.bass.frozen"), json!(null));
     assert_eq!(get(&s, "session.tempo"), json!(120.0));
 }
+
+#[test]
+fn a_long_name_is_restored_with_its_before_cut_short() {
+    let (_d, mut s) = open();
+    let long = "x".repeat(aaw_host::versions::MAX_NAME);
+    s.save_version(&long, false, None, None).unwrap();
+    for gain in [-3, -5] {
+        // Each time a song no version holds, so each is kept.
+        edit(&mut s, json!({"op": "set", "path": "tracks.bass.gain_db", "value": gain})).unwrap();
+        let r = edit(&mut s, json!({"op": "version.restore", "name": long})).unwrap();
+        let before = r["saved_before"].as_str().unwrap();
+        assert!(before.starts_with("Before xxx") && before.chars().count() <= aaw_host::versions::MAX_NAME, "{before}");
+    }
+    let names: Vec<String> = names(&s).into_iter().map(|(n, _)| n).collect();
+    assert!(names.iter().any(|n| n.ends_with(" 2")), "{names:?}");
+}
+
+#[test]
+fn a_frozen_file_that_is_missing_saves_and_restores_unfrozen() {
+    let (dir, mut s) = open();
+    edit(&mut s, json!({"op": "track.freeze", "track": "bass"})).unwrap();
+    std::fs::remove_dir_all(dir.path().join("frozen")).unwrap();
+    s.save_version("Mix 1", false, None, None).unwrap();
+    edit(&mut s, json!({"op": "set", "path": "tracks.drums.gain_db", "value": -3})).unwrap();
+    let r = edit(&mut s, json!({"op": "version.restore", "name": "Mix 1"})).unwrap();
+    assert_eq!(r["saved_before"], "Before Mix 1");
+    assert!(r["also"][0].as_str().unwrap().starts_with("bass is restored unfrozen"), "{r}");
+    assert_eq!(get(&s, "tracks.bass.frozen"), json!(null));
+}
+
+#[test]
+fn a_version_from_a_render_holds_the_frozen_file_the_render_played() {
+    let (dir, mut s) = open();
+    edit(&mut s, json!({"op": "track.freeze", "track": "bass"})).unwrap();
+    s.save().unwrap();
+    let render = dir.path().join("renders/first");
+    let opts = aaw_engine::offline::RenderOptions {
+        output: Some(render.clone()),
+        ..Default::default()
+    };
+    aaw_engine::offline::render(s.path(), &opts).unwrap();
+    let report: Json = serde_json::from_str(&std::fs::read_to_string(render.join("report.json")).unwrap()).unwrap();
+    let played = aaw_model::digest(&dir.path().join("frozen/bass.wav")).unwrap();
+    assert_eq!(report["frozen_sha256"], json!({"bass": played}));
+
+    // Frozen again after a change: the file is another than the render played.
+    edit(&mut s, json!({"op": "track.unfreeze", "track": "bass"})).unwrap();
+    edit(&mut s, json!({"op": "effect.add", "owner": "tracks.bass", "type": "utility", "gain_db": -6})).unwrap();
+    edit(&mut s, json!({"op": "track.freeze", "track": "bass"})).unwrap();
+    s.save_version("First", false, Some(&render), None).unwrap();
+    let r = edit(&mut s, json!({"op": "version.restore", "name": "First"})).unwrap();
+    assert!(r["also"][0].as_str().unwrap().starts_with("bass is restored unfrozen"), "{r}");
+
+    // A render whose report does not say, from before it did: unfrozen too.
+    let mut old = report.clone();
+    old.as_object_mut().unwrap().remove("frozen_sha256");
+    std::fs::write(render.join("report.json"), old.to_string()).unwrap();
+    edit(&mut s, json!({"op": "track.freeze", "track": "bass"})).unwrap();
+    s.save_version("Old", false, Some(&render), None).unwrap();
+    let r = edit(&mut s, json!({"op": "version.restore", "name": "Old"})).unwrap();
+    assert_eq!(get(&s, "tracks.bass.frozen"), json!(null), "{r}");
+}

@@ -67,8 +67,9 @@ With no host, the same commands work on the file.
   not when it is opened. It becomes one undo step labelled "Restore version
   NAME".
 - If the song as it was matches no saved version, it is first saved as
-  "Before NAME" ("Before NAME 2" and so on when that name is taken), and the
-  reply's `saved_before` names it. With no host there is no undo, so without
+  "Before NAME" ("Before NAME 2" and so on when that name is taken, the name
+  cut short to stay within 120 characters), and the reply's `saved_before`
+  names it. With no host there is no undo, so without
   this a restore would lose the song for good.
 - Restoring the version the song already is changes nothing.
 - Samples are checked as every edit checks them: a missing or changed sample
@@ -76,6 +77,10 @@ With no host, the same commands work on the file.
 
 **Frozen tracks.** A frozen track's file, `frozen/TRACK.wav`, is overwritten
 when the track is frozen again, so a version records each file's hash. A
+version saved from a render takes the hashes of the files the render played,
+which its report keeps as `frozen_sha256`. A render from before reports kept
+them gives none, and a file that is missing gives none either. A track with
+no hash comes back unfrozen. A
 track whose file is unchanged comes back frozen, even at a tempo the song no
 longer has, which an ordinary edit would refuse. A track whose file is
 missing or has been frozen again comes back unfrozen, playing its devices
@@ -88,8 +93,10 @@ missing or has been frozen again comes back unfrozen, playing its devices
   rendered.
 - The version records the render's ID and the file's name and hash, and the
   export's record gains `version`.
-- A name already saved is refused before anything is rendered or written,
-  unless `--replace`, which replaces the file and the version together.
+- A name already saved, compared regardless of case as the Mac's disk
+  compares file names, is refused before anything is rendered or written,
+  unless `--replace`, which replaces the file and the version together. If
+  the engine refuses the version after all, the file is removed too.
 - `daw version save --render DIR` saves a render's song by itself.
 
 ## Decisions

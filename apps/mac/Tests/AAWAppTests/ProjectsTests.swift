@@ -267,6 +267,7 @@ final class ProjectsTests: XCTestCase {
         XCTAssertTrue(SongModel.versionTip(versions[0]).hasSuffix("the song is this version now"))
         XCTAssertEqual(SongModel.nextVersionName(after: versions.map(\.name)), "Mix 2")
         XCTAssertEqual(SongModel.nextVersionName(after: ["Mix 9", "Notes 1", "Mix 10a"]), "Mix 10")
+        XCTAssertEqual(SongModel.nextVersionName(after: ["Mix 3", "Mix \(Int.max)"]), "Mix 4", "a number past any count is no count")
         // One undo takes the song back to what it was.
         model.undo()
         wait(for: "undone") { model.arrangement.tracks.count == 1 }

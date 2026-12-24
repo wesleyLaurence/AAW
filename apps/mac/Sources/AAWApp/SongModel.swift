@@ -2750,8 +2750,8 @@ public final class SongModel {
     /// the versions named so, "Mix 1" when there are none.
     static func nextVersionName(after names: [String]) -> String {
         let numbers = names.compactMap { name -> Int? in
-            guard name.hasPrefix("Mix ") else { return nil }
-            return Int(name.dropFirst(4))
+            guard name.hasPrefix("Mix "), let n = Int(name.dropFirst(4)), n < 1_000_000 else { return nil }
+            return n
         }
         return "Mix \((numbers.max() ?? 0) + 1)"
     }
