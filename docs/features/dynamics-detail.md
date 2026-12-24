@@ -127,7 +127,7 @@ with a Synth patch's devices first.
 |---|---|
 | `path` | Where the device is in the song, as `daw effect` and `daw set` take it: `master.effects.lim`, `groups.drums.effects.0`, `tracks.lead.instrument.synth.effects.hold` |
 | `type`, `id` | `compressor` or `limiter`, and its ID if it has one |
-| `keyed_by` | The track a compressor's sidechain names |
+| `keyed_by` | The track a compressor's or a gate's sidechain names |
 | `max_gain_reduction_db`, `mean_gain_reduction_db`, `fraction_over_1db_reduction` | The most it took off, the mean, and the share of the time it took more than 1 dB, over the song |
 | `sections` | The same three in each section |
 | `bypass` | `true` for a bypassed device, which has no numbers |

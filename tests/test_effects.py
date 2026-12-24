@@ -1,4 +1,4 @@
-"""Filter, eq, compressor, de-esser, limiter and clipper, tested with generated audio.
+"""Filter, eq, compressor, de-esser, gate, limiter and clipper, tested with generated audio.
 
 An effect chain is run on its own by rendering a song that plays the test signal
 once on a track with those effects; the track's stem is the chain's output.
@@ -210,6 +210,35 @@ def test_de_esser_turns_the_top_down(tmp_path):
     assert device["max_gain_reduction_db"] == pytest.approx(12, abs=0.3)
     with pytest.raises(ValueError, match="mode"):
         run_chain(tmp_path / "bad", [{**spec, "mode": "both"}], voice)
+
+
+def test_gate_turns_down_what_stays_under_its_threshold(tmp_path):
+    """A gate opens on what reaches threshold_db, holds, and turns the rest
+    down by range_db; a sidechain's key opens it on a signal that never
+    reaches the threshold. Its report and daw listen say what it took off."""
+    # A hit at -6 dB for a quarter of a second, then bleed at -60 dB.
+    x = np.concatenate([tone(997, 0.25, amp=0.5), tone(997, 0.75, amp=0.001)])
+    spec = {"type": "gate", "id": "g", "threshold_db": -30, "range_db": 40, "hold_ms": 20, "release_ms": 100}
+    y, report = run_chain(tmp_path / "gate", [spec], x)
+    assert report[0]["type"] == "gate"
+    assert report[0]["max_gain_reduction_db"] == pytest.approx(40, abs=1e-6)
+    # Open after its attack of half a millisecond, the hit passes bit-identical.
+    hit = SR // 4
+    assert np.array_equal(y[100:hit], x[100:hit].astype(np.float32))
+    # The bleed comes out 40 dB down once it has held and closed.
+    assert tone_db(y, 997) - tone_db(x, 997) == pytest.approx(-40, abs=0.05)
+    assert "range_db" not in (tmp_path / "gate" / "song.yaml").read_text()
+    # A key at -6 dB opens it on a signal at -50 dB.
+    quiet = tone(997, 1.0, amp=0.003)
+    keyed, _ = run_chain(tmp_path / "keyed", [{**spec, "sidechain": "hat"}], quiet, keys={"hat": x})
+    assert np.array_equal(keyed[100:hit], quiet[100:hit].astype(np.float32))
+    assert tone_db(keyed, 997) - tone_db(quiet, 997) == pytest.approx(-40, abs=0.05)
+    # The threshold is a lane.
+    lane, _ = run_chain(tmp_path / "lane", [{**spec, "threshold_db": 0}], x, automation={0: {"threshold_db": [(0, -30)]}})
+    assert np.array_equal(lane, y)
+    (device,) = listen(tmp_path / "keyed" / "out", images=False)["effects"]["tracks"]["chain"]
+    assert (device["path"], device["type"], device["keyed_by"]) == ("tracks.chain.effects.g", "gate", "hat")
+    assert device["max_gain_reduction_db"] == pytest.approx(40, abs=1e-6)
 
 
 def test_limiter_ceiling_latency_and_transparency(tmp_path):
@@ -514,6 +543,20 @@ def test_master_limiter_allows_hot_mix(beat, tmp_path):
                 }
             ),
             "Master compressor",
+        ),
+        (
+            lambda d: d.update(master={"effects": [{"type": "gate", "sidechain": "kick"}]}),
+            "Master gate",
+        ),
+        (
+            lambda d: d["tracks"][1].update(effects=[{"type": "gate", "sidechain": "bass"}]),
+            "cycle",
+        ),
+        (
+            lambda d: d["tracks"][1].update(
+                effects=[{"type": "gate", "detector_highpass_hz": 2000, "detector_lowpass_hz": 500}]
+            ),
+            "must be under its detector_lowpass_hz",
         ),
         (lambda d: d["tracks"][0]["effects"][0].update(cutoff_hz=30000), "cutoff_hz"),
         (lambda d: d["tracks"][0]["effects"][0].update(type="flanger"), "type"),

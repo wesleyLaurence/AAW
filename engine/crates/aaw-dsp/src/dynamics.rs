@@ -1,4 +1,4 @@
-//! The compressor, the de-esser and the limiter.
+//! The compressor, the de-esser, the gate and the limiter.
 
 use crate::biquad::{butter, Cascade};
 use crate::envelope::Knob;
@@ -390,6 +390,130 @@ impl DeEsser {
         self.shelf.state = old.shelf.state;
         self.hold.held = old.hold.held;
         self.z = old.z;
+        self.threshold.take_over(&old.threshold);
+        self.range.take_over(&old.range);
+    }
+}
+
+/// The static settings of a gate.
+#[derive(Clone, Copy, Debug)]
+pub struct GateSettings {
+    pub attack_ms: f64,
+    pub hold_ms: f64,
+    pub release_ms: f64,
+    pub hysteresis_db: f64,
+    /// Second-order Butterworth filters on what the detector hears.
+    pub detector_highpass_hz: Option<f64>,
+    pub detector_lowpass_hz: Option<f64>,
+}
+
+/// A gate: the compressor's stereo-linked peak detector, on its input or a
+/// key, through an optional highpass and lowpass. It opens when the level
+/// reaches the threshold, stays open while the level is within the
+/// hysteresis under it, and starts to close once the level has stayed further
+/// under for the hold. How open it is moves from 0 to 1 at the attack's rate
+/// and back at the release's, and the gain is the range times what is left
+/// closed, in dB: fully open it passes its input bit for bit. It starts
+/// closed, with no latency.
+#[derive(Clone, Debug)]
+pub struct Gate {
+    /// How far it opens and closes each frame, as a share of the way.
+    opening: f64,
+    closing: f64,
+    hold: u64,
+    hysteresis: f64,
+    detector: Option<Cascade>,
+    openness: f64,
+    /// Whether the level has reached the threshold since it last fell away.
+    open: bool,
+    /// Frames the level may still stay under before it starts to close.
+    left: u64,
+    pub threshold: Knob,
+    pub range: Knob,
+    thresholds: Vec<f64>,
+    ranges: Vec<f64>,
+    pub reduction: Reductions,
+    /// The hops its panel draws, when it is watched.
+    pub hopper: Hopper,
+}
+
+impl Gate {
+    pub fn new(s: GateSettings, threshold: Knob, range: Knob, rate: f64, max_block: usize) -> Gate {
+        let step = |ms: f64| {
+            let frames = ms * rate / 1000.0;
+            if frames > 1.0 { 1.0 / frames } else { 1.0 }
+        };
+        let mut sections = Vec::new();
+        if let Some(hz) = s.detector_highpass_hz {
+            sections.extend(butter(2, hz.min(rate * 0.45), true, rate));
+        }
+        if let Some(hz) = s.detector_lowpass_hz {
+            sections.extend(butter(2, hz.min(rate * 0.45), false, rate));
+        }
+        Gate {
+            opening: step(s.attack_ms),
+            closing: step(s.release_ms),
+            hold: (s.hold_ms * rate / 1000.0).round() as u64,
+            hysteresis: s.hysteresis_db,
+            detector: (!sections.is_empty()).then(|| Cascade::new(sections)),
+            openness: 0.0,
+            open: false,
+            left: 0,
+            threshold,
+            range,
+            thresholds: vec![0.0; max_block],
+            ranges: vec![0.0; max_block],
+            reduction: Reductions::default(),
+            hopper: Hopper::default(),
+        }
+    }
+
+    pub fn process(&mut self, x: &mut [Frame], key: Option<&[Frame]>, clock: Clock) {
+        let n = x.len();
+        self.threshold.fill(clock.frame, clock.step, &mut self.thresholds[..n]);
+        self.range.fill(clock.frame, clock.step, &mut self.ranges[..n]);
+        let watched = self.hopper.on(&clock);
+        for i in 0..n {
+            let mut heard = key.map_or(x[i], |k| k[i]);
+            if let Some(d) = &mut self.detector {
+                heard = d.tick(heard);
+            }
+            let level = peak_db(heard);
+            let threshold = self.thresholds[i];
+            if level >= threshold {
+                self.open = true;
+                self.left = self.hold;
+            } else if self.open {
+                if level >= threshold - self.hysteresis {
+                    self.left = self.hold;
+                } else if self.left > 0 {
+                    self.left -= 1;
+                } else {
+                    self.open = false;
+                }
+            }
+            self.openness = if self.open { (self.openness + self.opening).min(1.0) } else { (self.openness - self.closing).max(0.0) };
+            let reduction = self.ranges[i].max(0.0) * (1.0 - self.openness);
+            self.reduction.record(reduction, clock.frame + i as i64 * clock.step, &clock);
+            if reduction > 0.0 {
+                let gain = 10f64.powf(-reduction / 20.0);
+                x[i] = [x[i][0] * gain, x[i][1] * gain];
+            }
+            if watched {
+                self.hopper.add(peak(heard), peak(x[i]), reduction, threshold);
+            }
+        }
+    }
+
+    /// Continues from `old`'s detector and how open it was; the levels glide
+    /// to their own.
+    pub fn take_over(&mut self, old: &Gate) {
+        if let (Some(new), Some(was)) = (&mut self.detector, &old.detector) {
+            new.take_over(was);
+        }
+        self.openness = old.openness;
+        self.open = old.open;
+        self.left = old.left.min(self.hold);
         self.threshold.take_over(&old.threshold);
         self.range.take_over(&old.range);
     }
@@ -981,6 +1105,136 @@ mod tests {
         second.take_over(&first);
         for chunk in halves[12288..].chunks_mut(4096) {
             second.process(chunk, clock());
+        }
+        assert_eq!(whole, halves);
+    }
+
+    /// A gate at 48 kHz, its other settings as given.
+    fn gate(threshold: f64, range: f64, attack_ms: f64, hold_ms: f64, release_ms: f64, hp: Option<f64>, lp: Option<f64>) -> Gate {
+        let settings = GateSettings {
+            attack_ms,
+            hold_ms,
+            release_ms,
+            hysteresis_db: 3.0,
+            detector_highpass_hz: hp,
+            detector_lowpass_hz: lp,
+        };
+        Gate::new(settings, Knob::new(Param::fixed(threshold), 240), Knob::new(Param::fixed(range), 240), 48000.0, 4096)
+    }
+
+    fn gated(mut g: Gate, x: &[Frame], key: Option<&[Frame]>) -> Vec<Frame> {
+        let mut y = x.to_vec();
+        for (at, chunk) in y.chunks_mut(4096).enumerate() {
+            let k = key.map(|k| &k[at * 4096..at * 4096 + chunk.len()]);
+            g.process(chunk, k, clock());
+        }
+        y
+    }
+
+    /// A level held for each count of frames, the same in both channels.
+    fn steps(parts: &[(f64, usize)]) -> Vec<Frame> {
+        parts.iter().flat_map(|&(v, n)| std::iter::repeat([v, v]).take(n)).collect()
+    }
+
+    fn down_db(y: Frame, x: Frame) -> f64 {
+        -20.0 * (y[0] / x[0]).log10()
+    }
+
+    #[test]
+    fn a_gate_opens_in_its_attack_holds_and_closes_in_its_release() {
+        // Silence, a level of -6 dB from frame 4800, and -60 dB from 14400.
+        let x = steps(&[(0.0, 4800), (0.5, 9600), (0.001, 20000)]);
+        let y = gated(gate(-30.0, 40.0, 10.0, 20.0, 100.0, None, None), &x, None);
+        assert!(y[..4800].iter().all(|f| *f == [0.0, 0.0]));
+        // Open by half of the 480 frames of the attack, half the range is off.
+        assert!((down_db(y[4800 + 239], x[4800 + 239]) - 20.0).abs() < 1e-9);
+        assert!(down_db(y[4800], x[4800]) > 39.9);
+        // Open, it passes its input bit for bit.
+        assert_eq!(y[4800 + 480..14400], x[4800 + 480..14400]);
+        // Under the threshold, it holds for 960 frames, then closes over 4800.
+        assert_eq!(y[14400..14400 + 960], x[14400..14400 + 960]);
+        assert!((down_db(y[14400 + 960 + 2399], x[14400 + 960 + 2399]) - 20.0).abs() < 1e-9);
+        assert!((down_db(y[14400 + 960 + 4799], x[14400 + 960 + 4799]) - 40.0).abs() < 1e-9);
+        assert!(y[14400 + 960 + 4800..].iter().zip(&x[14400 + 960 + 4800..]).all(|(y, x)| (down_db(*y, *x) - 40.0).abs() < 1e-9));
+        // An attack of 0 opens it on the frame the level reaches the threshold.
+        let y = gated(gate(-30.0, 40.0, 0.0, 20.0, 100.0, None, None), &x, None);
+        assert_eq!(y[4800..14400], x[4800..14400]);
+        // With no range it passes everything as it is.
+        assert_eq!(gated(gate(-30.0, 0.0, 10.0, 20.0, 100.0, None, None), &x, None), x);
+    }
+
+    #[test]
+    fn a_gate_stays_open_within_its_hysteresis() {
+        let db = |d: f64| 10f64.powf(d / 20.0);
+        // Opened at -20, it stays open at -32, within 3 dB of a -30 threshold,
+        // and closes at -34.
+        let x = steps(&[(db(-20.0), 4800), (db(-32.0), 48000), (db(-34.0), 48000)]);
+        let y = gated(gate(-30.0, 40.0, 0.0, 20.0, 100.0, None, None), &x, None);
+        assert_eq!(y[..4800 + 48000], x[..4800 + 48000]);
+        assert!((down_db(y[100000], x[100000]) - 40.0).abs() < 1e-9);
+        // At -32 from the start, it never opens.
+        let x = steps(&[(db(-32.0), 48000)]);
+        let y = gated(gate(-30.0, 40.0, 0.0, 20.0, 100.0, None, None), &x, None);
+        assert!(y.iter().zip(&x).all(|(y, x)| (down_db(*y, *x) - 40.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn its_hold_keeps_it_open_through_a_low_tones_zero_crossings() {
+        let x = tone(30.0, 0.3, 96000);
+        let opened = 4800;
+        let y = gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, None), &x, None);
+        assert_eq!(y[opened..], x[opened..]);
+        // With no hold it closes a little at each crossing.
+        let y = gated(gate(-30.0, 40.0, 0.5, 0.0, 100.0, None, None), &x, None);
+        assert_ne!(y[opened..], x[opened..]);
+    }
+
+    #[test]
+    fn a_key_or_the_detectors_filters_decide_what_opens_it() {
+        let quiet = tone(997.0, 0.003, 48000);
+        let loud = tone(997.0, 0.5, 48000);
+        // A quiet signal keyed by a loud track is let through.
+        let y = gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, None), &quiet, Some(&loud));
+        assert_eq!(y[480..], quiet[480..]);
+        let y = gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, None), &quiet, None);
+        assert!((down_db(y[24000], quiet[24000]) - 40.0).abs() < 1e-6);
+        // A low tone opens it, but not through a highpass a decade over it;
+        // a high one, but not through a lowpass a decade under it.
+        let low = tone(50.0, 0.1, 48000);
+        assert_eq!(gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, None), &low, None)[4800..], low[4800..]);
+        let y = gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, Some(500.0), None), &low, None);
+        assert!(y[4800..].iter().zip(&low[4800..]).all(|(y, x)| x[0] == 0.0 || (down_db(*y, *x) - 40.0).abs() < 1e-6));
+        let high = tone(5000.0, 0.1, 48000);
+        assert_eq!(gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, None), &high, None)[4800..], high[4800..]);
+        let y = gated(gate(-30.0, 40.0, 0.5, 20.0, 100.0, None, Some(500.0)), &high, None);
+        assert!(y[4800..].iter().zip(&high[4800..]).all(|(y, x)| x[0] == 0.0 || (down_db(*y, *x) - 40.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_gate_does_not_depend_on_blocks_and_takes_over() {
+        // Bursts of a tone with silence between, a gate with both filters.
+        let x: Vec<Frame> = tone(220.0, 0.4, 60000).iter().enumerate().map(|(i, f)| if (i / 7000) % 2 == 0 { *f } else { [f[0] * 0.001, f[1] * 0.001] }).collect();
+        let make = || gate(-30.0, 60.0, 2.0, 15.0, 80.0, Some(60.0), Some(8000.0));
+        let whole = gated(make(), &x, None);
+        let mut pieces = x.clone();
+        let mut g = make();
+        let (mut at, mut size) = (0, 1);
+        while at < pieces.len() {
+            let n = size.min(pieces.len() - at);
+            g.process(&mut pieces[at..at + n], None, clock());
+            at += n;
+            size = size * 5 % 997 + 1;
+        }
+        assert_eq!(whole, pieces);
+        let mut halves = x.clone();
+        let mut first = make();
+        for chunk in halves[..17000].chunks_mut(4096) {
+            first.process(chunk, None, clock());
+        }
+        let mut second = make();
+        second.take_over(&first);
+        for chunk in halves[17000..].chunks_mut(4096) {
+            second.process(chunk, None, clock());
         }
         assert_eq!(whole, halves);
     }

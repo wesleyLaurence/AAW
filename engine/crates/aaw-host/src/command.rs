@@ -526,7 +526,7 @@ pub enum Command {
     /// device named for it, with its effects inside; or with `flat`, and
     /// into a rack or a patch, its effects laid in the chain, each keeping
     /// its ID unless the chain has it, when a number is added. A
-    /// compressor's sidechain is kept when the chain is a track's, a
+    /// compressor's or a gate's sidechain is kept when the chain is a track's, a
     /// group's or a return's and it names another track of the song, and
     /// dropped otherwise. `rack` is a rack's name or slug, or a `.yaml` file.
     #[serde(rename = "rack.load")]
@@ -1828,7 +1828,7 @@ impl<'a> Edit<'a> {
 
     /// A saved rack's effects as they go into a chain: an id the chain has
     /// numbered when `number_ids`, as laid-in effects need and a rack's own
-    /// do not, and a compressor's sidechain kept only where the song allows
+    /// do not, and a compressor's or a gate's sidechain kept only where the song allows
     /// one and it names another track that is there. With what was changed.
     fn rack_effects(&self, owner: &[Step], effects: &[Value], number_ids: bool) -> Result<(Vec<Json>, Vec<String>)> {
         let name = self.text(owner);
@@ -1862,7 +1862,8 @@ impl<'a> Edit<'a> {
                 let allowed = keyed && tracks.contains(&side) && own_id.as_deref() != Some(side.as_str());
                 if !allowed {
                     map.remove("sidechain");
-                    notes.push(format!("{name}: the rack's compressor was keyed by {side}, which this chain cannot be; set its sidechain"));
+                    let kind = map.get("type").and_then(Json::as_str).unwrap_or("compressor");
+                    notes.push(format!("{name}: the rack's {kind} was keyed by {side}, which this chain cannot be; set its sidechain"));
                 }
             }
             out.push(fields);

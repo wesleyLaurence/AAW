@@ -182,7 +182,7 @@ small speaker, with the largest in `observations`: a low end that cancels, a
 bass a phone will not play. `daw listen RENDER --write-translation` writes
 `mono.wav` and `small-speaker.wav` for the person to play; a loss can be
 meant, so say what was found before narrowing or driving anything.
-Before setting a compressor, a limiter, a clipper or a de-esser, read `effects`, what each
+Before setting a compressor, a limiter, a clipper, a de-esser or a gate, read `effects`, what each
 one took off in each section, and a track's `hits`: `punch_db` is how hard its
 hits land at its stem and `punch_in_mix_db` in the mix, so a kick that hits at
 its stem and not in the mix is covered, and an attack that is too fast shows
@@ -198,6 +198,11 @@ A `de_esser` on a vocal, after its compressors, turns its esses down: set
 `frequency_hz` where they are and the threshold about 15 dB under the peak of
 what reaches it, then read its `fraction_over_1db_reduction`. A few percent to
 a tenth of the time is the esses; much more is the voice's top.
+A `gate` turns down what stays under its threshold: a tom's ring or a close
+mic's bleed between hits (threshold a few dB under the hits, a
+`detector_highpass_hz` over the kick's bleed), a pad keyed by a hat
+(`sidechain`) to pulse with it, or a reverb on a return keyed by the snare for
+gated reverb. Edit the clip instead where the bleed is in a few places.
 A limiter holds the samples, and the mix's `estimated_true_peak_dbtp` passes
 its ceiling. For a file that is to be encoded or streamed, set `true_peak:
 true` on the master's last limiter with `ceiling_db` the true peak wanted,

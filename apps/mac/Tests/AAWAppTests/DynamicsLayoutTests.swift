@@ -23,7 +23,8 @@ final class DynamicsLayoutTests: XCTestCase {
         XCTAssertEqual(DynamicsLayout.meterRange(kind: "limiter"), 24)
         XCTAssertEqual(DynamicsLayout.meterRange(kind: "clipper"), 36)
         XCTAssertEqual(DynamicsLayout.meterRange(kind: "de_esser"), 24)
-        XCTAssertEqual(DynamicsLayout.metered, ["limiter", "clipper", "de_esser"])
+        XCTAssertEqual(DynamicsLayout.meterRange(kind: "gate"), 80)
+        XCTAssertEqual(DynamicsLayout.metered, ["limiter", "clipper", "de_esser", "gate"])
     }
 
     func testTheThresholdLineIsHeldNearItAndADragSetsWhereThePointerIs() {

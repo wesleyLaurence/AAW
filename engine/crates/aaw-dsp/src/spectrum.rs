@@ -69,7 +69,7 @@ impl Tap {
 }
 
 /// The taps of a song's equalizers, the rings of its analyzers and the
-/// gauges of its compressors, limiters, clippers and de-essers, by the
+/// gauges of its compressors, limiters, clippers, de-essers and gates, by the
 /// row that owns the chain (a track's, group's or return's ID, or `master`)
 /// and the effect's index in it, kept between compiles so that the app
 /// reads the same ring while a song is edited. Entries a compile does not
@@ -115,7 +115,7 @@ impl Taps {
         entry.1.clone()
     }
 
-    /// The gauge of a compressor, a limiter, a clipper or a de-esser, made if the song
+    /// The gauge of a compressor, a limiter, a clipper, a de-esser or a gate, made if the song
     /// had none there.
     pub fn gauge(&self, owner: &str, index: usize) -> Arc<Gauge> {
         let mut inner = self.lock();
@@ -144,7 +144,7 @@ impl Taps {
         self.lock().rings.get(&(owner.to_string(), index)).map(|e| e.1.clone())
     }
 
-    /// The gauge of a compressor, a limiter, a clipper or a de-esser, if the last
+    /// The gauge of a compressor, a limiter, a clipper, a de-esser or a gate, if the last
     /// compile gave it one.
     pub fn find_gauge(&self, owner: &str, index: usize) -> Option<Arc<Gauge>> {
         self.lock().gauges.get(&(owner.to_string(), index)).map(|e| e.1.clone())

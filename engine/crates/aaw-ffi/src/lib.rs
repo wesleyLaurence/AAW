@@ -268,7 +268,7 @@ pub struct Spectrum {
     pub levels: Vec<f32>,
 }
 
-/// What a compressor, a limiter, a clipper or a de-esser heard and took off lately,
+/// What a compressor, a limiter, a clipper, a de-esser or a gate heard and took off lately,
 /// for its panel: a hop each `hop_frames` frames played, oldest first. The
 /// lists cross as bytes, each value a little-endian 32-bit float, as an
 /// analyzer's do.

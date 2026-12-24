@@ -2,7 +2,7 @@
 
 How far its loudness ranges and where it is loudest, how hard each hit lands
 at its own stem, through its group and through the mix, and what each
-compressor, limiter, clipper and de-esser took off, a section at a time. A person sets a
+compressor, limiter, clipper, de-esser and gate took off, a section at a time. A person sets a
 threshold, an attack and a ceiling by listening for these; here they are read
 from the render and from what the engine reported as it made it.
 These are measurements: a kick that sits under a pad may be meant to.
@@ -150,11 +150,11 @@ class Punch:
         return out
 
 
-DEVICES = ("compressor", "limiter", "clipper", "de_esser")
+DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate")
 
 
 def effects(manifest, project) -> dict:
-    """`effects` of a listen report: every compressor, limiter, clipper and de-esser of the
+    """`effects` of a listen report: every compressor, limiter, clipper, de-esser and gate of the
     render, by channel, with what it took off over the song and in each
     section, as the engine measured while it rendered. `path` is where the
     device is in the song, through its rack for one inside a rack; the ID and
@@ -270,7 +270,7 @@ def hits_between(a, b, sections) -> dict | None:
 
 
 def effects_between(a, b, sections) -> dict | None:
-    """`effects` in `daw compare`: each compressor, limiter, clipper and de-esser both renders
+    """`effects` in `daw compare`: each compressor, limiter, clipper, de-esser and gate both renders
     have, by its ID, or by its place among its channel's devices of its type
     when it has none, with what it took off before and after, the largest
     change first, and the paths of those only one render has."""

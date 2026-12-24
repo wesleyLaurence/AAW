@@ -187,6 +187,27 @@ const DE_ESSER: &[Field] = &[
     flag("listen", "Listen", false),
 ];
 
+/// A gate's fields. Its detector's filters and its key change what the
+/// device is, so a playing song fades through a change of any of them; its
+/// times go on from where it was.
+const GATE: &[Field] = &[
+    number("threshold_db", "Threshold", -60.0, 0.0, -40.0, "dB"),
+    number("range_db", "Range", 0.0, 80.0, 40.0, "dB"),
+    number("attack_ms", "Attack", 0.0, 100.0, 0.5, "ms"),
+    number("hold_ms", "Hold", 0.0, 2000.0, 20.0, "ms"),
+    log(number("release_ms", "Release", 1.0, 4000.0, 100.0, "ms")),
+    number("hysteresis_db", "Hysteresis", 0.0, 24.0, 3.0, "dB"),
+    optional(structural(log(number("detector_highpass_hz", "Detector HP", 20.0, 20000.0, 0.0, "Hz"))), 100.0),
+    optional(structural(log(number("detector_lowpass_hz", "Detector LP", 20.0, 20000.0, 0.0, "Hz"))), 5000.0),
+    Field {
+        kind: Kind::Track,
+        default: Initial::Absent,
+        suggested: Initial::Absent,
+        structural: true,
+        ..number("sidechain", "Sidechain", 0.0, 0.0, 0.0, "")
+    },
+];
+
 const DELAY: &[Field] = &[
     Field {
         kind: Kind::Beats,
@@ -438,6 +459,7 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "limiter" => LIMITER,
         "clipper" => CLIPPER,
         "de_esser" => DE_ESSER,
+        "gate" => GATE,
         "delay" => DELAY,
         "reverb" => REVERB,
         "chorus" => CHORUS,
