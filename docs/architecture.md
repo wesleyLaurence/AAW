@@ -63,7 +63,9 @@ not in the song. A
 terminal started in the project's folder has the same by location. See
 [agent-panel.md](features/agent-panel.md).
 
-A project is a folder with `song.yaml`, its samples and its renders, and a
+A project is a folder with `song.yaml`, its samples, its renders and the
+versions of the song saved under names in `versions/`
+([versions.md](features/versions.md)), and a
 command takes the folder or the file, or the `.aaw` named for the folder
 beside the song, the app's own file type, which names the format, the
 project's ID and the song file and which the Finder opens with the app

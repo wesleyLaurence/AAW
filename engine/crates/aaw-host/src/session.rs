@@ -425,6 +425,22 @@ impl Session {
             return Err("Stale project revision; inspect and retry".into());
         }
         let (project, node, mut outcome) = match cmd {
+            Command::VersionRestore { name } => {
+                // Exactly as it was saved: not settled again, as a song loaded is not.
+                let crate::versions::Loaded { project, record, unfrozen } = crate::versions::load(&self.dir, name)?;
+                let node = tree::matched(&project.dump(false), Some(&self.doc.tree()), &mut self.next);
+                let mut outcome = Outcome {
+                    label: format!("Restore version {}", record.name),
+                    ..Outcome::default()
+                };
+                for t in &unfrozen {
+                    outcome.also.push(format!(
+                        "{t} is restored unfrozen, playing its devices: its frozen file is missing or was frozen again since the version was saved"
+                    ));
+                }
+                outcome.report.insert("version".into(), json!(record.name));
+                (project, node, outcome)
+            }
             Command::Apply { patch, label } => {
                 let merged = aaw_model::merge(&self.doc.project.dump(false), &json_value(patch)?);
                 let mut project = Project::validate(&merged).map_err(|e| aaw_model::hint::explain(&merged, &e))?;
@@ -462,11 +478,23 @@ impl Session {
             }
         };
         self.verify_changed(&project)?;
-        self.check_frozen(&project)?;
+        // A restored version's frozen files were checked against its record.
+        if !matches!(cmd, Command::VersionRestore { .. }) {
+            self.check_frozen(&project)?;
+        }
         crate::devices::check_song(&project, &self.dir)?;
         if outcome.report.contains_key("length_beats") {
             // A range command reports the song's length: as settled.
             outcome.report.insert("length_beats".into(), value_json(&project.session.length_beats.to_value()));
+        }
+        if let Command::VersionRestore { name } = cmd {
+            // The song as it was, kept unless a version holds it already.
+            let now = &self.doc.project;
+            if self.doc.yaml.as_str() != aaw_model::to_yaml(&project) && crate::versions::matching(&self.dir, now).is_none() {
+                let before = crate::versions::free_name(&self.dir, &format!("Before {}", crate::versions::name(name)?));
+                crate::versions::save(&self.dir, &before, now, false, None, None, None)?;
+                outcome.report.insert("saved_before".into(), json!(before));
+            }
         }
         let batch = matches!(cmd, Command::Batch { .. });
         let made: Vec<(u64, String)> = outcome
@@ -564,6 +592,47 @@ impl Session {
         let mut reply = self.stamp_reply(true);
         reply.insert("label".into(), json!(label));
         Ok((Json::Object(reply), change))
+    }
+
+    /// The saved versions, and whether the song is one of them now.
+    pub fn versions(&self) -> Json {
+        crate::versions::list(&self.dir, &self.doc.project)
+    }
+
+    /// Saves the song as the version `name`, or with `render` that render's
+    /// song, with `export` the file exported from it.
+    pub fn save_version(&self, name: &str, replace: bool, render: Option<&Path>, export: Option<&Path>) -> Result<Json> {
+        let (project, render_id, played) = match render {
+            None => (self.doc.project.as_ref().clone(), None, None),
+            Some(folder) => {
+                let snapshot = folder.join("song.snapshot.yaml");
+                let text = std::fs::read_to_string(&snapshot).map_err(|e| format!("Not a render: {}: {e}", snapshot.display()))?;
+                let (project, _) = aaw_model::convert::read(&text).map_err(|e| format!("{}: {e}", snapshot.display()))?;
+                let report: Json = std::fs::read_to_string(folder.join("report.json"))
+                    .ok()
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default();
+                // The frozen files the render played; none known from a render
+                // made before the report kept them.
+                let played = report["frozen_sha256"]
+                    .as_object()
+                    .map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+                    .unwrap_or_default();
+                (project, report["render_id"].as_str().map(str::to_string), Some(played))
+            }
+        };
+        let export = match export {
+            None => None,
+            Some(file) => Some(crate::versions::Export {
+                file: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                sha256: aaw_model::digest(file).map_err(|e| format!("{}: {e}", file.display()))?,
+            }),
+        };
+        let record = crate::versions::save(&self.dir, name, &project, replace, render_id, export, played)?;
+        let mut reply = serde_json::to_value(&record).expect("a record serializes");
+        reply["file"] = json!(crate::versions::folder(&self.dir).join(format!("{}.yaml", record.name)));
+        reply["current"] = json!(aaw_model::fingerprints(&self.doc.project).contains(&record.project_sha256));
+        Ok(reply)
     }
 
     /// Writes the song if it changed since the last write. Nothing is written

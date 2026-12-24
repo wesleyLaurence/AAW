@@ -1501,6 +1501,7 @@ impl Host {
                     }
                     Command::MidiExport { clip, file } => self.session.export_midi(&clip, &file),
                     Command::TempoList => Ok(self.session.tempo_list()),
+                    Command::VersionList => Ok(self.session.versions()),
                     _ => unreachable!("not a read"),
                 }
             }
@@ -1531,6 +1532,9 @@ impl Host {
                         self.notify(Event::Invalid(None));
                     }
                     Ok(json!({"project": self.session.path(), "formatted": true}))
+                }
+                Command::VersionSave { name, replace, render, export } => {
+                    self.session.save_version(&name, replace, render.as_deref().map(Path::new), export.as_deref().map(Path::new))
                 }
                 Command::Close => {
                     self.closing = true;

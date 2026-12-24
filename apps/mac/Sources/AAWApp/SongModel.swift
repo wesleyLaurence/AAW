@@ -2724,6 +2724,50 @@ public final class SongModel {
         moved(to: path)
     }
 
+    // MARK: Versions
+
+    /// The versions saved in the project's `versions/` folder, oldest first,
+    /// as File › Revert To lists them.
+    func versions() -> [SavedVersion] {
+        (try? commands.sync { try song.versions() }) ?? []
+    }
+
+    /// Saves the song as it is now as the version `name`. One of that name
+    /// is refused unless `replace`.
+    func saveVersion(_ name: String, replace: Bool) throws {
+        endDrag()
+        try commands.sync { try song.saveVersion(name: name, replace: replace) }
+    }
+
+    /// Makes the song the version `name` again, as one undo step. The song as
+    /// it was is kept first as "Before NAME" unless it is a version already.
+    func restoreVersion(_ name: String) {
+        endDrag()
+        send { try $0.restoreVersion(name: name) }
+    }
+
+    /// What Save Version… offers: "Mix" and a number one past the highest of
+    /// the versions named so, "Mix 1" when there are none.
+    static func nextVersionName(after names: [String]) -> String {
+        let numbers = names.compactMap { name -> Int? in
+            guard name.hasPrefix("Mix "), let n = Int(name.dropFirst(4)), n < 1_000_000 else { return nil }
+            return n
+        }
+        return "Mix \((numbers.max() ?? 0) + 1)"
+    }
+
+    /// A version's line in Revert To: its name, and when it was saved and the
+    /// file exported with it as its tip.
+    static func versionTip(_ version: SavedVersion) -> String {
+        var parts: [String] = []
+        if let date = ISO8601DateFormatter().date(from: version.saved) {
+            parts.append("Saved " + date.formatted(date: .abbreviated, time: .shortened))
+        }
+        if let file = version.export { parts.append("exported as \(file)") }
+        if version.current { parts.append("the song is this version now") }
+        return parts.joined(separator: ", ")
+    }
+
     // MARK: Row heights
 
     /// Each track's, group's and return's path in the song, by its key: what

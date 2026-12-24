@@ -248,6 +248,32 @@ final class ProjectsTests: XCTestCase {
     }
 
     @MainActor
+    func testAVersionIsSavedAndRevertedTo() throws {
+        let model = try SongModel(url: project("Versions"))
+        defer { model.close() }
+        XCTAssertEqual(model.versions(), [])
+        XCTAssertEqual(SongModel.nextVersionName(after: []), "Mix 1")
+        try model.saveVersion("Mix 1", replace: false)
+        XCTAssertThrowsError(try model.saveVersion("Mix 1", replace: false))
+        model.addTrack()
+        wait(for: "the track") { model.arrangement.tracks.count == 1 }
+        XCTAssertEqual(model.versions().map(\.current), [false])
+        model.restoreVersion("Mix 1")
+        wait(for: "the version") { model.arrangement.tracks.isEmpty }
+        let versions = model.versions()
+        XCTAssertEqual(versions.map(\.name), ["Mix 1", "Before Mix 1"])
+        XCTAssertEqual(versions.map(\.current), [true, false])
+        XCTAssertTrue(SongModel.versionTip(versions[0]).hasPrefix("Saved "))
+        XCTAssertTrue(SongModel.versionTip(versions[0]).hasSuffix("the song is this version now"))
+        XCTAssertEqual(SongModel.nextVersionName(after: versions.map(\.name)), "Mix 2")
+        XCTAssertEqual(SongModel.nextVersionName(after: ["Mix 9", "Notes 1", "Mix 10a"]), "Mix 10")
+        XCTAssertEqual(SongModel.nextVersionName(after: ["Mix 3", "Mix \(Int.max)"]), "Mix 4", "a number past any count is no count")
+        // One undo takes the song back to what it was.
+        model.undo()
+        wait(for: "undone") { model.arrangement.tracks.count == 1 }
+    }
+
+    @MainActor
     func testSaveAsMovesAnUntitledProjectAndCopiesANamedOne() throws {
         let made = SongModel.normal(URL(fileURLWithPath: try projectNewUntitled()))
         XCTAssertEqual(ProjectIndex.name(of: made), "Untitled")

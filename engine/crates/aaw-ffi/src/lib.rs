@@ -103,6 +103,20 @@ impl From<&Change> for ChangeInfo {
 }
 
 /// A step that undo or redo would take, and who made it.
+/// A version of the song saved under a name in the project's `versions/`
+/// folder, as File › Revert To lists it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SavedVersion {
+    pub name: String,
+    /// When it was saved, as `2026-12-24T10:04:00Z`; empty for a song put
+    /// in the folder by hand.
+    pub saved: String,
+    /// Whether the song is this version now.
+    pub current: bool,
+    /// The file exported with it, such as `Notes 1.wav`.
+    pub export: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct HistoryStep {
     pub label: String,
@@ -590,6 +604,33 @@ impl Song {
         let op = if self.is_untitled() { "project.move" } else { "project.copy" };
         let reply = self.request(json!({"op": op, "to": folder}), None)?;
         Ok(reply["project"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// The versions saved in the project's `versions/` folder, oldest first.
+    pub fn versions(&self) -> Result<Vec<SavedVersion>, SongError> {
+        let reply = self.request(json!({"op": "version.list"}), None)?;
+        let list = reply["versions"].as_array().cloned().unwrap_or_default();
+        Ok(list
+            .iter()
+            .map(|v| SavedVersion {
+                name: v["name"].as_str().unwrap_or_default().to_string(),
+                saved: v["saved"].as_str().unwrap_or_default().to_string(),
+                current: v["current"].as_bool().unwrap_or(false),
+                export: v["export"]["file"].as_str().map(str::to_string),
+            })
+            .collect())
+    }
+
+    /// Saves the song as it is now as the version `name`; one of that name
+    /// is refused unless `replace`.
+    pub fn save_version(&self, name: String, replace: bool) -> Result<(), SongError> {
+        self.request(json!({"op": "version.save", "name": name, "replace": replace}), None).map(|_| ())
+    }
+
+    /// Makes the song the version `name` again, as one undo step; the song as
+    /// it was is saved first as "Before NAME" unless it is a version already.
+    pub fn restore_version(&self, name: String) -> Result<(), SongError> {
+        self.request(json!({"op": "version.restore", "name": name}), None).map(|_| ())
     }
 
     /// Stops answering `daw` commands for a path this project was saved

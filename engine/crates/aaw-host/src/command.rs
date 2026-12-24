@@ -775,6 +775,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
+    /// Makes the song a saved version again, as one edit. The song as it
+    /// was is saved first as "Before NAME" unless it is a version already.
+    #[serde(rename = "version.restore")]
+    VersionRestore { name: String },
     #[serde(rename = "batch")]
     Batch {
         commands: Vec<Command>,
@@ -963,6 +967,10 @@ pub enum Command {
     #[serde(rename = "markers")]
     Markers,
     /// The song's tempo steps, each with its bar, beat, second and tempo.
+    /// The versions saved in the project's `versions/` folder, oldest
+    /// first, and whether the song is one of them now.
+    #[serde(rename = "version.list")]
+    VersionList,
     #[serde(rename = "tempo.list")]
     TempoList,
     /// Writes the notes of a note clip that play as a MIDI file at `file`.
@@ -996,6 +1004,23 @@ pub enum Command {
     /// Writes the song in canonical form.
     #[serde(rename = "fmt")]
     Fmt,
+    /// Saves the song as it is now under a name, in the project's
+    /// `versions/` folder, to go back to with `version.restore`. `render`
+    /// saves a render's song instead, and `export` names the file exported
+    /// from it, which the version's record keeps.
+    #[serde(rename = "version.save")]
+    VersionSave {
+        name: String,
+        /// Saves over a version of the same name.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replace: bool,
+        /// A render's folder: its song is saved, with its ID.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        render: Option<String>,
+        /// The file exported from the render, whose name and hash are kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        export: Option<String>,
+    },
     /// Saves and shuts the host down.
     #[serde(rename = "close")]
     Close,
@@ -1018,8 +1043,10 @@ impl Command {
             Play { .. } | Stop | Locate { .. } | Loop { .. } | Metronome { .. } | NotePreview { .. } | Audio { .. } => Kind::Transport,
             NoteOn { .. } | NoteOff { .. } => Kind::Transport,
             Arm { .. } | RecordStart { .. } | RecordStop | CaptureStart { .. } | CaptureStop { .. } => Kind::Transport,
-            Inspect | Status | Changes { .. } | Get { .. } | Notes { .. } | Map { .. } | Markers | TempoList | MidiExport { .. } => Kind::Read,
-            Select { .. } | Front { .. } | Move { .. } | Copy { .. } | Release { .. } | Fmt | Close => Kind::Host,
+            Inspect | Status | Changes { .. } | Get { .. } | Notes { .. } | Map { .. } | Markers | TempoList | MidiExport { .. } | VersionList => {
+                Kind::Read
+            }
+            Select { .. } | Front { .. } | Move { .. } | Copy { .. } | Release { .. } | Fmt | Close | VersionSave { .. } => Kind::Host,
             _ => Kind::Edit,
         }
     }
@@ -1043,8 +1070,8 @@ impl Kind {
             "undo" | "redo" => Kind::History,
             "play" | "stop" | "locate" | "loop" | "metronome" | "note.preview" | "note.on" | "note.off" | "audio" => Kind::Transport,
             "arm" | "record.start" | "record.stop" | "capture.start" | "capture.stop" => Kind::Transport,
-            "inspect" | "status" | "changes" | "get" | "notes" | "map" | "markers" | "tempo.list" | "midi.export" => Kind::Read,
-            "select" | "front" | "project.move" | "project.copy" | "project.release" | "fmt" | "close" => Kind::Host,
+            "inspect" | "status" | "changes" | "get" | "notes" | "map" | "markers" | "tempo.list" | "midi.export" | "version.list" => Kind::Read,
+            "select" | "front" | "project.move" | "project.copy" | "project.release" | "fmt" | "close" | "version.save" => Kind::Host,
             _ => Kind::Edit,
         }
     }
@@ -1070,7 +1097,7 @@ pub fn ops() -> Vec<(String, Json)> {
 /// the whole song, and range.paste, whose copy only the app's Copy writes:
 /// an agent copies a range with range.copy.
 pub fn batchable(op: &str) -> bool {
-    Kind::of(op) == Kind::Edit && op != "apply" && op != "range.paste"
+    Kind::of(op) == Kind::Edit && op != "apply" && op != "version.restore" && op != "range.paste"
 }
 
 /// The commands of a batch file's list. Each is checked before it is read:
@@ -4085,7 +4112,7 @@ impl<'a> Edit<'a> {
                 let mut labels = Vec::new();
                 let mut also = Vec::new();
                 for (n, c) in commands.iter().enumerate() {
-                    if c.kind() != Kind::Edit || matches!(c, Apply { .. }) {
+                    if c.kind() != Kind::Edit || matches!(c, Apply { .. } | VersionRestore { .. }) {
                         return Err(format!("batch command {n}: {} cannot be batched", c.op()));
                     }
                     let o = self.run(c).map_err(|e| format!("batch command {n} ({}): {e}", c.op()))?;
@@ -4102,6 +4129,7 @@ impl<'a> Edit<'a> {
                 };
             }
             Apply { .. } => return Err("apply replaces the whole song; the session applies it".into()),
+            VersionRestore { .. } => return Err("version.restore replaces the whole song; the session restores it".into()),
             other => return Err(format!("{} is not an edit", other.op())),
         }
         // What this command noted itself, after what the commands it ran noted.
