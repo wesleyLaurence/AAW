@@ -599,7 +599,7 @@ fn automatable_list(kind: &str) -> String {
 
 /// An equalizer band's automatable fields, addressed as `bands.N.FIELD`.
 pub fn band_params() -> &'static [(&'static str, Domain)] {
-    &[("freq_hz", Domain::Log), ("gain_db", Domain::Linear), ("q", Domain::Log)]
+    &[("freq_hz", Domain::Log), ("gain_db", Domain::Linear), ("q", Domain::Log), ("threshold_db", Domain::Linear)]
 }
 
 /// The range of an automatable effect field; an equalizer band's are under
@@ -611,6 +611,7 @@ pub fn effect_range(kind: &str, field: &str) -> Range {
         ("eq", "gain_db") => Range::closed(-24.0, 24.0),
         ("eq", "q") => Range::closed(0.1, 18.0),
         ("eq", "output_db") => Range::closed(-24.0, 24.0),
+        ("eq", "threshold_db") => Range::closed(-60.0, 0.0),
         ("compressor", "threshold_db") => Range::closed(-60.0, 0.0),
         ("compressor", "makeup_db") => Range::closed(-24.0, 24.0),
         ("clipper", "ceiling_db") => Range::closed(-60.0, 24.0),
@@ -980,6 +981,14 @@ pub fn references(p: &Project) -> Result<(), String> {
     let synth_effects = p.tracks.iter().filter_map(|t| t.midi.as_ref().and_then(|m| m.synth()).map(|s| (t.id.as_str(), &s.effects[..])));
     for (name, effects) in owners(p).iter().map(|o| (o.name(), o.effects())).chain(synth_effects) {
         for (_, e, _) in Effect::flat(effects) {
+            if let Effect::Eq(eq) = e {
+                if let Some(j) = eq.bands.iter().position(|b| b.shape.is_pass() && b.is_dynamic()) {
+                    return Err(format!(
+                        "{name}: an eq's band {j} is a {}, which has no gain to move: leave out its dynamic_db",
+                        eq.bands[j].shape.as_str()
+                    ));
+                }
+            }
             if let Effect::Gate(g) = e {
                 if let (Some(high), Some(low)) = (g.detector_highpass_hz, g.detector_lowpass_hz) {
                     if high >= low {

@@ -440,7 +440,8 @@ return-to-return sends exist yet.
 Effects: `filter`, `eq` (the parametric EQ: bells, shelves and passes with
 their slopes and an `output_db` after them, drawn in the app as one curve over
 the playing spectrum; see [parametric-eq.md](features/parametric-eq.md) and
-[eq-output.md](features/eq-output.md)), `compressor` (optional `sidechain` track, a highpass on its detector and a
+[eq-output.md](features/eq-output.md); a bell or a shelf with `dynamic_db` moves with what it
+hears, keyed by the eq's `sidechain` or not; see [dynamic-eq.md](features/dynamic-eq.md)), `compressor` (optional `sidechain` track, a highpass on its detector and a
 `mix_percent`; see [compressor-mix-and-detector.md](features/compressor-mix-and-detector.md)), `limiter`
 (with `true_peak`, a ceiling the render's estimated true peak does not pass; see
 [true-peak-limiter.md](features/true-peak-limiter.md)),
@@ -723,7 +724,8 @@ clipping rejection, copied-asset portability/tamper detection, incremental index
 updates, stable formatting, stale-edit rejection, section equivalence and track previews.
 Effect tests cover filter and EQ responses, compressor curves, limiter ceilings and
 latency, a true peak held, the clipper's ceiling, knee and latency, the de-esser's
-shelf and range, the gate's attack, hold, release, hysteresis and key, the overdrive's
+shelf and range, the gate's attack, hold, release, hysteresis and key, a dynamic
+eq band's movement and key, the overdrive's
 curve and tone, delay echo timing, reverb
 decay and seeding, block-partition invariance,
 sidechain ducking and preview/stem equivalence. Routing tests cover pre/post-fader

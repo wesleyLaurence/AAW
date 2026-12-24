@@ -538,7 +538,7 @@ def test_lane_limits_match_the_static_field(song):
             else:
                 holder = lambda d, i=index: d["tracks"][0]["effects"][i]
                 cases.append((kind.title(), field, holder, "tracks", f"effects.{index}.{field}"))
-    assert len(cases) == 17
+    assert len(cases) == 18
     for model, field, holder, owner, param in cases:
         limits = models[model]["properties"][field]
         for edge in (limits["minimum"], limits["maximum"]):

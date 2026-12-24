@@ -393,6 +393,8 @@ mod tests {
             gain_db,
             q,
             slope_db_per_octave: 12,
+            dynamic_db: None,
+            threshold_db: -30.0,
         }
     }
 

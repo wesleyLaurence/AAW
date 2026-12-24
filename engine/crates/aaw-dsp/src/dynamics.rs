@@ -1,9 +1,12 @@
-//! The compressor, the de-esser, the gate and the limiter.
+//! The compressor, the de-esser, the gate, an equalizer's dynamic bands and
+//! the limiter.
 
 use crate::biquad::{butter, Cascade};
 use crate::envelope::Knob;
 use crate::gauge::{peak, Hopper};
+use crate::svf::{band_tuning, Trap, Tuning};
 use crate::truepeak::{Between, REACH};
+use aaw_model::BandShape;
 use crate::{Clock, Frame};
 
 /// Limiter smoothing sums fixed-point dB, so sums do not depend on blocks.
@@ -516,6 +519,148 @@ impl Gate {
         self.left = old.left.min(self.hold);
         self.threshold.take_over(&old.threshold);
         self.range.take_over(&old.range);
+    }
+}
+
+/// One dynamic band of an equalizer: a bell or a shelf whose gain is
+/// `gain` plus how far what it hears is over its threshold, up to `range`,
+/// signed by `sign`.
+#[derive(Clone, Debug)]
+pub struct DynamicBand {
+    pub shape: BandShape,
+    /// 1 for a lift, -1 for a cut, and the most it moves in dB.
+    pub sign: f64,
+    pub range: f64,
+    pub freq: Knob,
+    pub gain: Knob,
+    pub q: Knob,
+    pub threshold: Knob,
+}
+
+/// A band as it runs: its knobs' values for a block, what it hears through,
+/// the section it moves and the detector's state.
+#[derive(Clone, Debug)]
+struct Moving {
+    band: DynamicBand,
+    values: [Vec<f64>; 4],
+    detector: Trap,
+    heard_at: (f64, f64),
+    filter: Trap,
+    tuned_at: (f64, f64, f64),
+    hold: ReleaseHold,
+    z: f64,
+}
+
+/// An equalizer's dynamic bands, run after its static ones, each hearing
+/// its own shape of the input or a key: the compressor's stereo-linked peak
+/// detector, held at the threshold by the band's movement, with the
+/// equalizer's attack and release. What it records is the most any band
+/// moved, cut or lift.
+#[derive(Clone, Debug)]
+pub struct DynamicBands {
+    bands: Vec<Moving>,
+    rate: f64,
+    alpha: f64,
+    pub reduction: Reductions,
+}
+
+/// The detector of a band of this shape: a band-pass with a 0 dB peak at a
+/// bell's frequency and q, a lowpass at a low shelf's, a highpass at a high
+/// shelf's.
+fn detector(shape: BandShape, freq_hz: f64, q: f64, rate: f64) -> Tuning {
+    let g = (std::f64::consts::PI * freq_hz.min(rate * 0.45) / rate).tan();
+    match shape {
+        BandShape::LowShelf => [g, std::f64::consts::SQRT_2, 0.0, 0.0, 1.0],
+        BandShape::HighShelf => {
+            let k = std::f64::consts::SQRT_2;
+            [g, k, 1.0, -k, -1.0]
+        }
+        _ => {
+            let k = 1.0 / q;
+            [g, k, 0.0, k, 0.0]
+        }
+    }
+}
+
+impl DynamicBands {
+    pub fn new(bands: Vec<DynamicBand>, attack_ms: f64, release_ms: f64, rate: f64, max_block: usize) -> DynamicBands {
+        let attack = attack_ms * rate / 1000.0;
+        let bands = bands
+            .into_iter()
+            .map(|band| Moving {
+                band,
+                values: std::array::from_fn(|_| vec![0.0; max_block]),
+                detector: Trap::new([0.0; 5]),
+                heard_at: (f64::NAN, f64::NAN),
+                filter: Trap::new([0.0; 5]),
+                tuned_at: (f64::NAN, f64::NAN, f64::NAN),
+                hold: ReleaseHold::new(release_ms * rate / 1000.0),
+                z: 0.0,
+            })
+            .collect();
+        DynamicBands {
+            bands,
+            rate,
+            alpha: if attack > 0.0 { (-1.0 / attack).exp() } else { 0.0 },
+            reduction: Reductions::default(),
+        }
+    }
+
+    /// Moves `x` through the bands in turn; each hears `heard`, the
+    /// equalizer's input or its key, for the same frames.
+    pub fn process(&mut self, x: &mut [Frame], heard: &[Frame], clock: Clock) {
+        let n = x.len();
+        for m in &mut self.bands {
+            let [f, g, q, t] = &mut m.values;
+            m.band.freq.fill(clock.frame, clock.step, &mut f[..n]);
+            m.band.gain.fill(clock.frame, clock.step, &mut g[..n]);
+            m.band.q.fill(clock.frame, clock.step, &mut q[..n]);
+            m.band.threshold.fill(clock.frame, clock.step, &mut t[..n]);
+        }
+        for i in 0..n {
+            let mut most: f64 = 0.0;
+            let mut y = x[i];
+            for m in &mut self.bands {
+                let (f, gain, q, threshold) = (m.values[0][i], m.values[1][i], m.values[2][i], m.values[3][i]);
+                if m.heard_at != (f, q) {
+                    m.heard_at = (f, q);
+                    m.detector.tuning = detector(m.band.shape, f, q, self.rate);
+                }
+                let level = peak_db(m.detector.tick(heard[i]));
+                let over = if level.is_finite() { (level - threshold).clamp(0.0, m.band.range) } else { 0.0 };
+                let mut moved = m.hold.tick(over);
+                if self.alpha != 0.0 {
+                    moved = (1.0 - self.alpha) * moved + m.z;
+                    m.z = self.alpha * moved;
+                }
+                most = most.max(moved);
+                let db = gain + m.band.sign * moved;
+                if m.tuned_at != (f, db, q) {
+                    m.tuned_at = (f, db, q);
+                    m.filter.tuning = band_tuning(m.band.shape, f.min(self.rate * 0.45), db, q, self.rate);
+                }
+                y = m.filter.tick(y);
+            }
+            x[i] = y;
+            self.reduction.record(most, clock.frame + i as i64 * clock.step, &clock);
+        }
+    }
+
+    /// Continues from `old`'s bands, one for one; the values glide to their own.
+    pub fn take_over(&mut self, old: &DynamicBands) {
+        if old.bands.len() != self.bands.len() {
+            return;
+        }
+        for (new, was) in self.bands.iter_mut().zip(&old.bands) {
+            new.detector.state = was.detector.state;
+            new.filter.state = was.filter.state;
+            new.hold.held = was.hold.held;
+            new.z = was.z;
+            new.band.freq.take_over(&was.band.freq);
+            new.band.gain.take_over(&was.band.gain);
+            new.band.q.take_over(&was.band.q);
+            new.band.threshold.take_over(&was.band.threshold);
+        }
     }
 }
 

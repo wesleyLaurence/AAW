@@ -57,6 +57,12 @@ enum EqLayout {
         }
     }
 
+    /// Whether any band of an equalizer moves with what it hears: one with
+    /// a `dynamic_db`.
+    static func anyDynamic(_ fields: [FieldView]) -> Bool {
+        fields.contains { $0.name.hasPrefix("bands.") && $0.name.hasSuffix(".dynamic_db") && $0.value != .absent }
+    }
+
     // MARK: Responses
 
     /// The Q of each section of a Butterworth filter of `order`, least

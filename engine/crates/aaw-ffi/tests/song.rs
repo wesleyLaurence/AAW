@@ -1080,7 +1080,7 @@ fn equalizer_bands_come_and_go_with_their_lanes() {
     let eq = song.edit(Edit::EffectAdd { row: drums.clone(), kind: "eq".into(), index: None, rack: None }, None).unwrap()[0];
     let u = update(&seen);
     let e = &u.arrangement.tracks[0].effects[0];
-    assert_eq!((e.bands, e.fields.len()), (1, 6));
+    assert_eq!((e.bands, e.fields.len()), (1, 11));
     assert_eq!(e.fields.iter().map(|f| (f.name.as_str(), f.band)).collect::<Vec<_>>()[..2], [("bands.0.shape", Some(0)), ("bands.0.freq_hz", Some(0))]);
     // The equalizer's output gain is its own, after the bands, at 0 and a lane target.
     let output = field(e, "output_db");

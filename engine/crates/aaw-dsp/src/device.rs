@@ -7,7 +7,7 @@ use crate::biquad::{butter, sections, Cascade};
 use crate::chorus::Chorus;
 use crate::clipper::Clipper;
 use crate::delay::Delay;
-use crate::dynamics::{Compressor, CompressorSettings, DeEsser, DeEsserSettings, Gate, GateSettings, Limiter, Reductions};
+use crate::dynamics::{Compressor, CompressorSettings, DeEsser, DeEsserSettings, DynamicBand, DynamicBands, Gate, GateSettings, Limiter, Reductions};
 use crate::envelope::{Envelope, Knob, Param};
 use crate::gauge::{Gauge, Hopper};
 use crate::meter::Ring;
@@ -148,8 +148,16 @@ impl Plan {
         let signature = match effect {
             Effect::Filter(f) => hash(("filter", moves("cutoff_hz"), f.mode == FilterMode::Highpass, f.slope_db_per_octave)),
             Effect::Eq(e) => {
-                let moving = (0..e.bands.len()).any(|j| ["freq_hz", "gain_db", "q"].iter().any(|f| moves(&format!("bands.{j}.{f}"))));
-                hash(("eq", moving, e.bands.iter().map(|b| (b.shape, b.sections())).collect::<Vec<_>>()))
+                // The static bands run as sections, moving or not; the
+                // dynamic ones after them, each a section of its own.
+                let still = |j: &usize| !dynamic(&e.bands[*j]);
+                let moving = (0..e.bands.len()).filter(still).any(|j| ["freq_hz", "gain_db", "q"].iter().any(|f| moves(&format!("bands.{j}.{f}"))));
+                let shapes = |keep: bool| e.bands.iter().filter(|b| dynamic(b) != keep).map(|b| (b.shape, b.sections())).collect::<Vec<_>>();
+                if e.bands.iter().any(dynamic) {
+                    hash(("eq", moving, shapes(true), shapes(false), effect.sidechain().is_some()))
+                } else {
+                    hash(("eq", moving, shapes(true)))
+                }
             }
             Effect::Compressor(c) => hash(("compressor", effect.sidechain().is_some(), c.detector_highpass_hz.map(f64::to_bits))),
             Effect::Limiter(l) => {
@@ -288,6 +296,10 @@ pub enum Device {
     Sections(Cascade),
     /// A filter or equalizer that a lane moves.
     Moving(Svf),
+    /// An equalizer with dynamic bands: its static bands, if it has any, as
+    /// sections, then the dynamic ones, which hear `dry`, a copy of its
+    /// input, or a key.
+    DynamicEq { rest: Option<Box<Device>>, bands: DynamicBands, dry: Vec<Frame> },
     Compressor(Compressor),
     Limiter(Limiter),
     Clipper(Clipper),
@@ -344,30 +356,56 @@ impl Unit {
                 }
             }
             Effect::Eq(e) => {
-                let params: Vec<Param> = e
-                    .bands
+                // The static bands, by their places in the equalizer.
+                let still: Vec<(usize, &aaw_model::EqBand)> = e.bands.iter().enumerate().filter(|(_, b)| !dynamic(b)).collect();
+                let params: Vec<Param> = still
                     .iter()
-                    .enumerate()
                     .flat_map(|(j, band)| {
                         [("freq_hz", band.freq_hz), ("gain_db", band.gain_db), ("q", band.q)]
                             .map(|(field, value)| param(&format!("bands.{j}.{field}"), value))
                     })
                     .collect();
-                if params.iter().any(Param::moves) {
-                    let bands = e.bands.iter().map(|band| (band.shape, band.sections())).collect();
+                let rest = if params.iter().any(Param::moves) {
+                    let bands = still.iter().map(|(_, band)| (band.shape, band.sections())).collect();
                     Device::Moving(Svf::new(svf::Shape::Eq { bands }, params, rate))
                 } else {
-                    let sections = e
-                        .bands
+                    let sections = still
                         .iter()
                         .zip(params.chunks(3))
-                        .flat_map(|(spec, p)| {
-                            let mut still = spec.clone();
+                        .flat_map(|((_, spec), p)| {
+                            let mut still = (*spec).clone();
                             (still.freq_hz, still.gain_db, still.q) = (p[0].value(), p[1].value(), p[2].value());
                             sections(&still, rate)
                         })
                         .collect();
                     Device::Sections(Cascade::with_glide(sections, glide))
+                };
+                let moving: Vec<DynamicBand> = e
+                    .bands
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| dynamic(b))
+                    .map(|(j, b)| {
+                        let range = b.dynamic_db.unwrap_or(0.0);
+                        DynamicBand {
+                            shape: b.shape,
+                            sign: if range < 0.0 { -1.0 } else { 1.0 },
+                            range: range.abs(),
+                            freq: knob(&format!("bands.{j}.freq_hz"), b.freq_hz),
+                            gain: knob(&format!("bands.{j}.gain_db"), b.gain_db),
+                            q: knob(&format!("bands.{j}.q"), b.q),
+                            threshold: knob(&format!("bands.{j}.threshold_db"), b.threshold_db),
+                        }
+                    })
+                    .collect();
+                if moving.is_empty() {
+                    rest
+                } else {
+                    Device::DynamicEq {
+                        rest: (!still.is_empty()).then(|| Box::new(rest)),
+                        bands: DynamicBands::new(moving, e.attack_ms, e.release_ms, rate, max_block),
+                        dry: vec![[0.0; 2]; max_block],
+                    }
                 }
             }
             Effect::Compressor(c) => {
@@ -506,6 +544,16 @@ impl Unit {
         match &mut self.device {
             Device::Sections(d) => d.process(x),
             Device::Moving(d) => d.process(x, clock),
+            Device::DynamicEq { rest, bands, dry } => {
+                let n = x.len();
+                dry[..n].copy_from_slice(x);
+                match rest.as_deref_mut() {
+                    Some(Device::Sections(d)) => d.process(x),
+                    Some(Device::Moving(d)) => d.process(x, clock),
+                    _ => {}
+                }
+                bands.process(x, key.unwrap_or(&dry[..n]), clock);
+            }
             Device::Compressor(d) => d.process(x, key, clock),
             Device::Limiter(d) => d.process(x, clock),
             Device::Clipper(d) => d.process(x, clock),
@@ -543,6 +591,14 @@ impl Unit {
         match (&mut self.device, &mut old.device) {
             (Device::Sections(new), Device::Sections(was)) => new.take_over(was),
             (Device::Moving(new), Device::Moving(was)) => new.take_over(was),
+            (Device::DynamicEq { rest: new_rest, bands: new, .. }, Device::DynamicEq { rest: was_rest, bands: was, .. }) => {
+                match (new_rest.as_deref_mut(), was_rest.as_deref()) {
+                    (Some(Device::Sections(new)), Some(Device::Sections(was))) => new.take_over(was),
+                    (Some(Device::Moving(new)), Some(Device::Moving(was))) => new.take_over(was),
+                    _ => {}
+                }
+                new.take_over(was);
+            }
             (Device::Compressor(new), Device::Compressor(was)) => new.take_over(was),
             (Device::Limiter(new), Device::Limiter(was)) => new.take_over(was),
             (Device::Clipper(new), Device::Clipper(was)) => new.take_over(was),
@@ -567,6 +623,7 @@ impl Unit {
             Device::Clipper(d) => Some(&d.reduction),
             Device::DeEsser(d) => Some(&d.reduction),
             Device::Gate(d) => Some(&d.reduction),
+            Device::DynamicEq { bands, .. } => Some(&bands.reduction),
             _ => None,
         }
     }
@@ -580,6 +637,7 @@ impl Unit {
             Device::Clipper(d) => d.reduction.split(edges),
             Device::DeEsser(d) => d.reduction.split(edges),
             Device::Gate(d) => d.reduction.split(edges),
+            Device::DynamicEq { bands, .. } => bands.reduction.split(edges),
             _ => {}
         }
     }
@@ -628,5 +686,173 @@ mod offline_tests {
         assert_ne!(a.signature, without, "a cache is another device than none");
         let unit = Unit::new(&a, 64, 16, 0);
         assert!(matches!(unit.device, Device::Offline(_)));
+    }
+}
+
+/// Whether an equalizer's band moves with what it hears: a bell or a shelf
+/// with `dynamic_db`.
+fn dynamic(band: &aaw_model::EqBand) -> bool {
+    band.is_dynamic() && !band.shape.is_pass()
+}
+
+#[cfg(test)]
+mod dynamic_eq_tests {
+    use super::*;
+    use aaw_model::{BandShape, Eq, EqBand};
+    use std::f64::consts::PI;
+
+    const RATE: f64 = 48000.0;
+
+    fn band(shape: BandShape, freq_hz: f64, gain_db: f64, q: f64, dynamic_db: Option<f64>, threshold_db: f64) -> EqBand {
+        EqBand { shape, freq_hz, gain_db, q, slope_db_per_octave: 12, dynamic_db, threshold_db }
+    }
+
+    fn unit(bands: Vec<EqBand>, sidechain: Option<&str>) -> Unit {
+        let effect = Effect::Eq(Eq {
+            id: None,
+            output_db: 0.0,
+            bands,
+            attack_ms: 5.0,
+            release_ms: 100.0,
+            sidechain: sidechain.map(str::to_string),
+            bypass: false,
+        });
+        let plan = Plan::new(&effect, BTreeMap::new(), RATE as i64, &TempoMap::constant(120.0), &mut Kernels::default());
+        Unit::new(&plan, 4096, 240, 0)
+    }
+
+    fn tone(hz: f64, db: f64, n: usize) -> Vec<Frame> {
+        let a = 10f64.powf(db / 20.0);
+        (0..n).map(|i| [a * (2.0 * PI * hz * i as f64 / RATE).sin(); 2]).collect()
+    }
+
+    fn sum(a: &[Frame], b: &[Frame]) -> Vec<Frame> {
+        a.iter().zip(b).map(|(a, b)| [a[0] + b[0], a[1] + b[1]]).collect()
+    }
+
+    fn run(u: &mut Unit, x: &[Frame], key: Option<&[Frame]>, sizes: &mut dyn FnMut() -> usize) -> Vec<Frame> {
+        let mut y = x.to_vec();
+        let mut at = 0;
+        while at < y.len() {
+            let n = sizes().min(y.len() - at).min(4096);
+            let clock = Clock { frame: at as i64, step: 1, total: 1 << 40 };
+            u.process(&mut y[at..at + n], key.map(|k| &k[at..at + n]), clock);
+            at += n;
+        }
+        y
+    }
+
+    fn whole(u: &mut Unit, x: &[Frame], key: Option<&[Frame]>) -> Vec<Frame> {
+        run(u, x, key, &mut || 4096)
+    }
+
+    /// The amplitude of the tone at `hz` over the second half of `y`, in dB.
+    fn tone_db(y: &[Frame], hz: f64) -> f64 {
+        let half = &y[y.len() / 2..];
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, f) in half.iter().enumerate() {
+            let w = 2.0 * PI * hz * i as f64 / RATE;
+            re += f[0] * w.cos();
+            im += f[0] * w.sin();
+        }
+        20.0 * (2.0 * (re * re + im * im).sqrt() / half.len() as f64).log10()
+    }
+
+    #[test]
+    fn a_band_under_its_threshold_is_the_static_band() {
+        let x = sum(&tone(300.0, -12.0, 48000), &tone(1000.0, -20.0, 48000));
+        let still = whole(&mut unit(vec![band(BandShape::Bell, 1000.0, -3.0, 1.0, None, -30.0)], None), &x, None);
+        let quiet = whole(&mut unit(vec![band(BandShape::Bell, 1000.0, -3.0, 1.0, Some(-6.0), 0.0)], None), &x, None);
+        let worst = still.iter().zip(&quiet).map(|(a, b)| (a[0] - b[0]).abs()).fold(0.0, f64::max);
+        assert!(worst < 1e-9, "{worst}");
+    }
+
+    #[test]
+    fn a_bell_holds_what_it_hears_at_its_threshold_up_to_its_range() {
+        let x = tone(1000.0, -20.0, 48000);
+        let cut = |dynamic: f64, threshold: f64| {
+            let y = whole(&mut unit(vec![band(BandShape::Bell, 1000.0, 0.0, 1.0, Some(dynamic), threshold)], None), &x, None);
+            tone_db(&y, 1000.0) - tone_db(&x, 1000.0)
+        };
+        // 4 dB over: 4 down; 10 over with a range of 6: 6 down; a lift moves up.
+        assert!((cut(-6.0, -24.0) + 4.0).abs() < 0.2, "{}", cut(-6.0, -24.0));
+        assert!((cut(-6.0, -30.0) + 6.0).abs() < 0.05, "{}", cut(-6.0, -30.0));
+        assert!((cut(6.0, -24.0) - 4.0).abs() < 0.2, "{}", cut(6.0, -24.0));
+        // A tone an octave and a half away is not heard, and passes.
+        let far = tone(2828.0, -20.0, 48000);
+        let y = whole(&mut unit(vec![band(BandShape::Bell, 1000.0, 0.0, 1.0, Some(-6.0), -24.0)], None), &far, None);
+        assert!((tone_db(&y, 2828.0) - tone_db(&far, 2828.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_shelf_hears_its_own_side() {
+        let low = tone(80.0, -20.0, 48000);
+        let high = tone(6000.0, -20.0, 48000);
+        let shelf = |shape, hz| unit(vec![band(shape, hz, 0.0, 0.71, Some(-6.0), -24.0)], None);
+        // A low shelf at 200 Hz cuts a tone at 80 and lets one at 6 kHz be.
+        let y = whole(&mut shelf(BandShape::LowShelf, 200.0), &low, None);
+        let moved = tone_db(&y, 80.0) - tone_db(&low, 80.0);
+        assert!((-4.5..-3.0).contains(&moved), "{moved}");
+        let y = whole(&mut shelf(BandShape::LowShelf, 200.0), &high, None);
+        assert!((tone_db(&y, 6000.0) - tone_db(&high, 6000.0)).abs() < 0.01);
+        // A high shelf at 2 kHz, the other way about.
+        let y = whole(&mut shelf(BandShape::HighShelf, 2000.0), &high, None);
+        let moved = tone_db(&y, 6000.0) - tone_db(&high, 6000.0);
+        assert!((-4.5..-3.0).contains(&moved), "{moved}");
+        let y = whole(&mut shelf(BandShape::HighShelf, 2000.0), &low, None);
+        assert!((tone_db(&y, 80.0) - tone_db(&low, 80.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_key_moves_a_band_on_a_signal_under_its_threshold() {
+        let quiet = tone(1000.0, -40.0, 48000);
+        let loud = tone(1000.0, -10.0, 48000);
+        let bands = || vec![band(BandShape::Bell, 1000.0, 0.0, 1.0, Some(-12.0), -30.0)];
+        let y = whole(&mut unit(bands(), Some("kick")), &quiet, Some(&loud));
+        assert!((tone_db(&y, 1000.0) - tone_db(&quiet, 1000.0) + 12.0).abs() < 0.05);
+        let y = whole(&mut unit(bands(), None), &quiet, None);
+        assert!((tone_db(&y, 1000.0) - tone_db(&quiet, 1000.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn dynamic_bands_do_not_depend_on_blocks_and_take_over() {
+        // A loud tone that comes and goes, under a static band and two dynamic ones.
+        let x: Vec<Frame> = sum(&tone(1000.0, -14.0, 60000), &tone(150.0, -18.0, 60000))
+            .iter()
+            .enumerate()
+            .map(|(i, f)| if (i / 9000) % 2 == 0 { *f } else { [f[0] * 0.05, f[1] * 0.05] })
+            .collect();
+        let bands = || {
+            vec![
+                band(BandShape::Highpass, 40.0, 0.0, 0.71, None, -30.0),
+                band(BandShape::Bell, 1000.0, -2.0, 1.4, Some(-8.0), -26.0),
+                band(BandShape::LowShelf, 200.0, 0.0, 0.71, Some(4.0), -30.0),
+            ]
+        };
+        let all = whole(&mut unit(bands(), None), &x, None);
+        let mut size = 1;
+        let pieces = run(&mut unit(bands(), None), &x, None, &mut || {
+            size = size * 5 % 997 + 1;
+            size
+        });
+        assert_eq!(all, pieces);
+        let mut first = unit(bands(), None);
+        let mut halves = whole(&mut first, &x[..17000], None);
+        let mut second = unit(bands(), None);
+        second.take_over(&mut first);
+        let mut rest = x[17000..].to_vec();
+        let mut at = 17000;
+        for chunk in rest.chunks_mut(4096) {
+            let clock = Clock { frame: at as i64, step: 1, total: 1 << 40 };
+            second.process(chunk, None, clock);
+            at += chunk.len();
+        }
+        halves.extend(rest);
+        assert_eq!(all, halves);
+        // It reports the most a band moved.
+        let mut u = unit(bands(), None);
+        whole(&mut u, &x, None);
+        let r = u.reduction().expect("a dynamic eq reports").whole;
+        assert!(r.max > 5.0 && r.max <= 8.0, "{}", r.max);
     }
 }

@@ -130,10 +130,24 @@ pub const BAND: &[Field] = &[
         structural: true,
         ..number("slope_db_per_octave", "Slope", 12.0, 48.0, 12.0, "dB/oct")
     },
+    optional(structural(number("dynamic_db", "Dynamic", -24.0, 24.0, 0.0, "dB")), -6.0),
+    number("threshold_db", "Threshold", -60.0, 0.0, -30.0, "dB"),
 ];
 
-/// An equalizer's own fields, beside its bands: a gain after them.
-const EQ: &[Field] = &[number("output_db", "Output", -24.0, 24.0, 0.0, "dB")];
+/// An equalizer's own fields, beside its bands: a gain after them, and how
+/// fast its dynamic bands move and what they hear.
+const EQ: &[Field] = &[
+    number("output_db", "Output", -24.0, 24.0, 0.0, "dB"),
+    number("attack_ms", "Attack", 0.0, 500.0, 5.0, "ms"),
+    log(number("release_ms", "Release", 1.0, 5000.0, 100.0, "ms")),
+    Field {
+        kind: Kind::Track,
+        default: Initial::Absent,
+        suggested: Initial::Absent,
+        structural: true,
+        ..number("sidechain", "Sidechain", 0.0, 0.0, 0.0, "")
+    },
+];
 
 const COMPRESSOR: &[Field] = &[
     required(number("threshold_db", "Threshold", -60.0, 0.0, 0.0, "dB"), Initial::Number(-18.0)),

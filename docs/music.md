@@ -203,6 +203,11 @@ mic's bleed between hits (threshold a few dB under the hits, a
 `detector_highpass_hz` over the kick's bleed), a pad keyed by a hat
 (`sidechain`) to pulse with it, or a reverb on a return keyed by the snare for
 gated reverb. Edit the clip instead where the bleed is in a few places.
+A band of an `eq` with `dynamic_db` cuts only while its frequencies are loud:
+a singer's harsh band only where they belt (a bell, `dynamic_db` −4 to −8,
+`threshold_db` a few dB under that band's belted peaks), or with the eq's
+`sidechain: kick`, the bass's low end only while the kick hits. Read how far it
+moved in `daw listen`'s `effects`.
 A limiter holds the samples, and the mix's `estimated_true_peak_dbtp` passes
 its ceiling. For a file that is to be encoded or streamed, set `true_peak:
 true` on the master's last limiter with `ceiling_db` the true peak wanted,

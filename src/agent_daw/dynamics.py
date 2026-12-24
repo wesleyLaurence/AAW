@@ -150,15 +150,24 @@ class Punch:
         return out
 
 
-DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate")
+DEVICES = ("compressor", "limiter", "clipper", "de_esser", "gate", "eq")
+
+
+def dynamic(song) -> bool:
+    """Whether an effect as the song has it takes something off: every
+    device of DEVICES does, and an equalizer only with a dynamic band."""
+    if song.get("type") != "eq":
+        return True
+    return any(band.get("dynamic_db") is not None for band in song.get("bands", []))
 
 
 def effects(manifest, project) -> dict:
-    """`effects` of a listen report: every compressor, limiter, clipper, de-esser and gate of the
-    render, by channel, with what it took off over the song and in each
-    section, as the engine measured while it rendered. `path` is where the
-    device is in the song, through its rack for one inside a rack; the ID and
-    the key are read from the snapshot."""
+    """`effects` of a listen report: every compressor, limiter, clipper,
+    de-esser and gate of the render, and every equalizer with a dynamic band,
+    by channel, with what it took off over the song and in each section, as
+    the engine measured while it rendered. `path` is where the device is in
+    the song, through its rack for one inside a rack; the ID and the key are
+    read from the snapshot."""
     owners = {
         owner["id"]: (kind, owner)
         for kind in ("tracks", "groups", "returns")
@@ -174,7 +183,7 @@ def effects(manifest, project) -> dict:
                 # A rack's effects are reported under it, and addressed through it.
                 out.extend(chain(entry.get("effects", []), song.get("effects", []), f"{base}.{ident if ident else at}.effects"))
                 continue
-            if entry["type"] not in DEVICES:
+            if entry["type"] not in DEVICES or not dynamic({"type": entry["type"], **song}):
                 continue
             one = {"path": f"{base}.{ident if ident else at}", "type": entry["type"]}
             if ident:

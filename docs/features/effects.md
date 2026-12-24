@@ -57,7 +57,7 @@ render with and without it and use `daw compare`.
 | Effect | Parameters |
 |---|---|
 | `filter` | `mode` highpass/lowpass, `cutoff_hz` 10–20000, `slope_db_per_octave` 12/24/36/48 |
-| `eq` | `bands` (1–16) of `shape` bell/low_shelf/high_shelf/highpass/lowpass, `freq_hz`, `gain_db` ±24 (0 unless given), `q`, `slope_db_per_octave` 12/24/36/48 for a pass ([parametric-eq.md](parametric-eq.md)) |
+| `eq` | `bands` (1–16) of `shape` bell/low_shelf/high_shelf/highpass/lowpass, `freq_hz`, `gain_db` ±24 (0 unless given), `q`, `slope_db_per_octave` 12/24/36/48 for a pass ([parametric-eq.md](parametric-eq.md)); a bell's or a shelf's `dynamic_db` ±24 or left out and `threshold_db` −60…0 (−30), and the eq's `attack_ms` (5), `release_ms` (100) and `sidechain` for them ([dynamic-eq.md](dynamic-eq.md)) |
 | `compressor` | `threshold_db`, `ratio` 1–20, `attack_ms`, `release_ms`, `knee_db`, `makeup_db`, `detector_highpass_hz` 20–500 or left out, `mix_percent`, `sidechain` ([compressor-mix-and-detector.md](compressor-mix-and-detector.md)) |
 | `limiter` | `ceiling_db` −24…−0.1, `release_ms`, `lookahead_ms` 0.5–20, `true_peak` ([true-peak-limiter.md](true-peak-limiter.md)) |
 | `clipper` | `ceiling_db` −60…24, `drive_db` 0–36, `knee_db` 0–24, `oversample` 1/2/4 ([clipper.md](clipper.md)) |
@@ -82,7 +82,11 @@ render with and without it and use `daw compare`.
   with `q` the resonance at the corner, 0.71 flat; it ignores `gain_db`, as a
   bell or a shelf ignores the slope. The app draws the bands as one curve over
   the spectrum of the equalizer's output, each a point dragged; see
-  [parametric-eq.md](parametric-eq.md).
+  [parametric-eq.md](parametric-eq.md). A bell or a shelf with `dynamic_db`,
+  added December 24, 2026, moves its gain by up to that much while what it
+  hears of its own frequencies, the input's or the `sidechain` track's, is
+  over its `threshold_db`, holding that at the threshold, with the eq's
+  `attack_ms` and `release_ms`; see [dynamic-eq.md](dynamic-eq.md).
 - **compressor**: stereo-linked sample-peak detector with a soft knee of `knee_db`
   centred on the threshold. Required reduction is held and decays with
   `release_ms`, the time for the reduction to fall by a factor of e. A one-pole
@@ -92,7 +96,7 @@ render with and without it and use `daw compare`.
   compressed signal with the input for parallel compression.
   `threshold_db`, `makeup_db` and `mix_percent` can be automated (see
   [automation.md](automation.md)).
-- **sidechain**: a compressor's `sidechain` names another track. The key is that
+- **sidechain**: a compressor's, a gate's or an eq's `sidechain` names another track. The key is that
   track **after its own inserts and before its gain, pan, mute and solo**. A muted
   or quiet kick still ducks the bass, and changing the kick's fader does not
   change the ducking. Self-sidechains, unknown tracks and cycles are rejected.
