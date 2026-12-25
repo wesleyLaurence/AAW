@@ -209,8 +209,8 @@ pub struct Compressor {
     /// The attack pole's state.
     z: f64,
     detector: Option<Cascade>,
-    /// A VCA's mean square and its pole.
-    mean_square: f64,
+    /// A VCA's mean square of each channel, and its pole.
+    mean_square: [f64; 2],
     rms_pole: f64,
     /// An opto's slow stage, how fast it builds and how fast it lets go.
     slow: f64,
@@ -247,7 +247,7 @@ impl Compressor {
             hold: ReleaseHold::new(s.release_ms * rate / 1000.0),
             z: 0.0,
             detector: s.detector_highpass_hz.map(|hz| Cascade::new(butter(2, hz, true, rate))),
-            mean_square: 0.0,
+            mean_square: [0.0; 2],
             rms_pole: pole(RMS_MS),
             slow: 0.0,
             charge: 1.0 - pole(OPTO_CHARGE_MS),
@@ -290,14 +290,17 @@ impl Compressor {
     }
 
     /// The level the detector reads: the louder channel's sample peak, or
-    /// for a VCA its mean square over `RMS_MS`, read so that a steady sine
-    /// is at its peak as the peak detector reads it.
+    /// for a VCA the louder channel's mean square over `RMS_MS`, each
+    /// channel's its own so that a wide stereo signal reads as either side
+    /// does, read so that a steady sine is at its peak as the peak detector
+    /// reads it.
     #[inline]
     fn level(&mut self, heard: Frame) -> f64 {
         if self.character == CompressorCharacter::Vca {
-            let p = (heard[0] * heard[0]).max(heard[1] * heard[1]);
-            self.mean_square = p + self.rms_pole * (self.mean_square - p);
-            10.0 * (2.0 * self.mean_square).log10()
+            for (ms, x) in self.mean_square.iter_mut().zip(heard) {
+                *ms = x * x + self.rms_pole * (*ms - x * x);
+            }
+            10.0 * (2.0 * self.mean_square[0].max(self.mean_square[1])).log10()
         } else {
             peak_db(heard)
         }
@@ -1212,6 +1215,19 @@ mod tests {
         run(&mut clean, &mut a);
         run(&mut vca, &mut b);
         assert!((vca.reduction.whole.max - clean.reduction.whole.max).abs() < 0.1);
+        // So is a wide one, its sides a quarter cycle apart: each side's
+        // mean square, not the louder sample's.
+        let wide = |c: CompressorCharacter| {
+            let mut x: Vec<Frame> = (0..48000).map(|i| {
+                let w = 2.0 * PI * 1000.0 * i as f64 / 48000.0;
+                [0.5011872336272722 * w.sin(), 0.5011872336272722 * w.cos()]
+            }).collect();
+            let mut d = character(c, 100.0);
+            run(&mut d, &mut x);
+            d.reduction.whole.max
+        };
+        let (peak, mean) = (wide(CompressorCharacter::Clean), wide(CompressorCharacter::Vca));
+        assert!((mean - peak).abs() < 0.15, "{peak} {mean}");
         // A 1 ms spike over a quiet tone, a tenth of what it averages over,
         // drives it less.
         let spike = |c: CompressorCharacter| {

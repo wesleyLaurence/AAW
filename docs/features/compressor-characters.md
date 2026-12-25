@@ -41,9 +41,10 @@ highpass, mix and sidechain mean what they did. The one exception is
   no character renders as it did, sample for sample: a section of BLITZ
   rendered by the engine before and after is the same byte for byte, its mix
   and its stems.
-- **`vca`** reads the mean square of the louder channel over 10 ms. It is
-  scaled so that a steady sine reads at its peak, as the clean detector reads
-  it, so a threshold set for one serves the other. A spike drives it less: a
+- **`vca`** reads each channel's mean square over 10 ms, and the louder of
+  the two. It is scaled so that a steady sine reads at its peak, as the clean
+  detector reads it, so a threshold set for one serves the other, and a wide
+  stereo signal reads as either side does. A spike drives it less: a
   1 ms spike takes off about 6 dB where clean takes off 10. A dense part is
   compressed more evenly.
 - **`fet`** adds odd and even harmonics to what it compresses. On a 1 kHz
@@ -110,7 +111,9 @@ highpass, mix and sidechain mean what they did. The one exception is
   harmonics, as with `saturation`.
 - **The VCA is RMS and calibrated to the peak.** An RMS detector reading 3 dB
   under a sine's peak would have made a threshold mean something else in each
-  character.
+  character. Each channel has its own mean square: the mean of the louder
+  sample read a wide stereo signal 2 dB over either side, which the second
+  review found.
 - **The opto's slow stage is half the reduction.** This is the two-stage
   release an optical cell is known for, fast for the first part and slow for
   the rest, slower after a long passage. Its share, build-up time and
