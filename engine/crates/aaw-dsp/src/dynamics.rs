@@ -163,10 +163,14 @@ const OPTO_SLOW: f64 = 25.0;
 const VARI_MU_WIDTH_DB: f64 = 4.0;
 /// Where the DC blocker after the even harmonics sits.
 const COLOR_DC_HZ: f64 = 10.0;
+/// How fast the compressed signal's peak, which the color is measured
+/// against when it is over the threshold, falls back.
+const COLOR_RELEASE_MS: f64 = 150.0;
 
 /// A character's harmonics, as amounts of an even and an odd curve on the
-/// signal measured against the threshold: with nothing taken off, and what
-/// each dB taken off adds, up to 20.
+/// compressed signal measured against the larger of the threshold and its
+/// own peak: with nothing taken off, and what each dB taken off adds, up to
+/// 20.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Color {
     even: f64,
@@ -213,6 +217,9 @@ pub struct Compressor {
     charge: f64,
     slow_decay: f64,
     color: Option<Color>,
+    /// The compressed signal's peak, held and falling by `env_decay`.
+    env: f64,
+    env_decay: f64,
     /// The DC blocker's pole, and its last input and output per channel.
     dc_pole: f64,
     dc_in: [f64; 2],
@@ -246,6 +253,8 @@ impl Compressor {
             charge: 1.0 - pole(OPTO_CHARGE_MS),
             slow_decay: pole(OPTO_SLOW * s.release_ms),
             color: Color::of(s.character),
+            env: 0.0,
+            env_decay: pole(COLOR_RELEASE_MS),
             dc_pole: (-2.0 * std::f64::consts::PI * COLOR_DC_HZ / rate).exp(),
             dc_in: [0.0; 2],
             dc_out: [0.0; 2],
@@ -331,13 +340,18 @@ impl Compressor {
                     x[i] = [x[i][0] * gain, x[i][1] * gain];
                 }
                 Some(c) => {
-                    // The compressed signal against the threshold, after
-                    // makeup, so its curves bend the same at any level.
-                    let reference = 10f64.powf((self.thresholds[i] + self.makeups[i]) / 20.0);
+                    // The compressed signal against the threshold after
+                    // makeup, or against its own peak when that is higher:
+                    // under the threshold the color fades with the level,
+                    // and over it, or with a key, the curves never reach past
+                    // 1, so they color it and do not turn it down.
+                    let wet = [x[i][0] * gain, x[i][1] * gain];
+                    self.env = peak(wet).max(self.env * self.env_decay);
+                    let reference = 10f64.powf((self.thresholds[i] + self.makeups[i]) / 20.0).max(self.env);
                     let db = reduction.clamp(0.0, 20.0);
                     let (even, odd) = (c.even + c.even_per_db * db, c.odd + c.odd_per_db * db);
                     for ch in 0..2 {
-                        let u = x[i][ch] * gain / reference;
+                        let u = wet[ch] / reference;
                         let e = even * u * u / (1.0 + u * u);
                         let blocked = e - self.dc_in[ch] + self.dc_pole * self.dc_out[ch];
                         self.dc_in[ch] = e;
@@ -359,6 +373,7 @@ impl Compressor {
         self.z = old.z;
         self.mean_square = old.mean_square;
         self.slow = old.slow;
+        self.env = old.env;
         self.dc_in = old.dc_in;
         self.dc_out = old.dc_out;
         if let (Some(new), Some(was)) = (&mut self.detector, &old.detector) {
@@ -1102,9 +1117,9 @@ mod tests {
         let cases: [(CompressorCharacter, Range, Range, f64); 5] = [
             (Clean, None, None, -200.0),
             (Vca, None, None, -200.0),
-            (Fet, Some((-42.0, -37.0)), Some((-36.0, -31.0)), -50.0),
+            (Fet, Some((-42.0, -36.0)), Some((-40.0, -34.0)), -50.0),
             (Opto, Some((-48.0, -43.0)), None, -50.0),
-            (VariMu, Some((-41.0, -36.0)), Some((-64.0, -55.0)), -45.0),
+            (VariMu, Some((-39.0, -33.0)), Some((-68.0, -58.0)), -45.0),
         ];
         for (c, second, third, under) in cases {
             let mut x = khz(-6.0, 96000);
@@ -1127,6 +1142,46 @@ mod tests {
             run(&mut character(c, 0.0), &mut z);
             assert_eq!(z, input, "{c:?}");
         }
+    }
+
+    #[test]
+    fn the_color_turns_nothing_down_that_the_report_does_not_count() {
+        use CompressorCharacter::*;
+        // A sine 24 dB over a -30 dB threshold at 1.5:1, the compressed
+        // signal far over the threshold; and a loud sine ducked by a silent
+        // key, nothing taken off. What the tone loses against the input is
+        // the reduction, and for an FET's odd harmonics a little more.
+        for c in [Fet, Opto, VariMu] {
+            let input = khz(-6.0, 96000);
+            let mut x = input.clone();
+            let settings = CompressorSettings { detector_highpass_hz: None, ratio: 1.5, attack_ms: 10.0, release_ms: 120.0, knee_db: 6.0, character: c };
+            let fixed = |v| Knob::new(Param::fixed(v), 240);
+            let mut d = Compressor::new(settings, fixed(-30.0), fixed(0.0), fixed(100.0), 48000.0, 4096);
+            run(&mut d, &mut x);
+            let reported = d.z / d.alpha;
+            let lost = -(harmonic_level(&x[48000..]) / harmonic_level(&input[48000..])).log10() * 20.0;
+            let more = if c == Fet { 0.5 } else { 0.05 };
+            assert!(reported > 6.0 && (lost - reported).abs() < more, "{c:?}: {lost} against {reported}");
+            let mut y = input.clone();
+            let mut keyed = character(c, 100.0);
+            let silent = vec![[0.0; 2]; 4096];
+            for chunk in y.chunks_mut(4096) {
+                keyed.process(chunk, Some(&silent[..chunk.len()]), clock());
+            }
+            let lost = -(harmonic_level(&y[48000..]) / harmonic_level(&input[48000..])).log10() * 20.0;
+            assert!(keyed.reduction.whole.max == 0.0 && lost.abs() < 0.1, "{c:?} keyed: {lost}");
+        }
+    }
+
+    /// The amplitude of the left channel's 1 kHz.
+    fn harmonic_level(x: &[Frame]) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, f) in x.iter().enumerate() {
+            let w = 2.0 * PI * 1000.0 * i as f64 / 48000.0;
+            re += f[0] * w.cos();
+            im += f[0] * w.sin();
+        }
+        (re * re + im * im).sqrt()
     }
 
     #[test]

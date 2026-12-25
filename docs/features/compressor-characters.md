@@ -48,27 +48,34 @@ highpass, mix and sidechain mean what they did. The one exception is
   compressed more evenly.
 - **`fet`** adds odd and even harmonics to what it compresses. On a 1 kHz
   sine 12 dB over the threshold at 4:1, about 9 dB off, the 3rd harmonic is
-  about 34 dB under the tone and the 2nd 40 dB under. 10 dB under the
-  threshold, both are more than 50 dB under. It suits an aggressive vocal or
-  drums with a fast attack.
+  about 37 dB under the tone and the 2nd 39 dB under; at 18 dB off, 32 and
+  34. 10 dB under the threshold, both are more than 50 dB under. Its odd
+  harmonics take a little of the tone with them, which the reduction the
+  report gives does not count: 0.4 dB at 9 dB off, 0.8 dB at 18. It suits an
+  aggressive vocal or drums with a fast attack.
 - **`opto`** releases in two stages. Half of what it takes off goes at
   `release_ms`, as clean. The other half is held by a slow stage that builds
   over about a second while it compresses and lets go 25 times slower than
   `release_ms`. After two seconds 9 dB off, 2.8 dB is still off a second
   later. After a 50 ms peak, less than half a dB is. Its color is a little
-  even harmonic: the 2nd about 46 dB under the tone at 9 dB off. It suits a
+  even harmonic: the 2nd about 45 dB under the tone at 9 dB off. It suits a
   vocal or a bass that should sit steady.
 - **`vari_mu`** starts gently at the threshold. Its ratio rises from 1:1
   there toward `ratio`: 63% of the way 4 dB over, 86% 8 dB over. A sine
   12 dB over at 4:1 loses 6 dB where clean takes 9. Its color is mostly even,
-  the 2nd harmonic 39 dB under the tone at 6 dB off, more as it takes more
+  the 2nd harmonic 36 dB under the tone at 6 dB off, more as it takes more
   off. It is for glue and for a valve's tone with slow times, driven hard.
-- **The color is measured against the threshold**, after makeup, not against
-  full scale. A track at −30 dBFS with its threshold at −40 is colored as one
-  at −10 with its threshold at −20, so the color does not depend on the level
-  a track sits at. Driving it harder, by lowering the threshold, takes more
-  off and colors more. With a `sidechain` the threshold is the key's, so a
-  quiet part ducked by a loud key is barely colored. On a copy of the
+- **The color is measured against the threshold**, after makeup, or against
+  the compressed signal's own peak when that is higher, never against full
+  scale. A track at −30 dBFS with its threshold at −40 is colored as one at
+  −10 with its threshold at −20, so the color does not depend on the level a
+  track sits at. Under the threshold it fades with the level. Over it, the
+  harmonics depend on how much is taken off: driving it harder, by lowering
+  the threshold, colors more. However far over the threshold the signal is,
+  the curves never bend it past their top, so the color does not turn it
+  down. With a `sidechain` the threshold is the key's: a quiet part ducked by
+  a loud key is barely colored, and a loud part ducked by a quiet key is
+  colored as a signal at its threshold, by what is taken off. On a copy of the
   person's song BLITZ, the synths group's compressor keyed by the drums at
   −16 dB, what `fet` changed from clean was 47 dB under the group's level.
   What `opto` and `vari_mu` changed was about 17 dB under it, since their
@@ -93,7 +100,12 @@ highpass, mix and sidechain mean what they did. The one exception is
 - **The color is harmonics of the compressed signal, from two smooth curves.**
   The even curve is `u²/(1+u²)`, its DC taken out by a 10 Hz one-pole
   highpass. The odd curve is `u − tanh u`. `u` is the compressed signal over
-  the threshold's level. Their amounts rise with the reduction, up to 20 dB.
+  the larger of the threshold's level and the signal's own peak, which rises
+  at once and falls back over 150 ms, so `|u|` stays at 1 or under. Their
+  amounts rise with the reduction, up to 20 dB. Against the threshold alone,
+  a signal far over it, with a low ratio or loud under a quiet key, reached
+  far up the odd curve and lost several dB the report did not count; the
+  review of the pull request found it.
   It is not oversampled: at these amounts the aliasing is far under the
   harmonics, as with `saturation`.
 - **The VCA is RMS and calibrated to the peak.** An RMS detector reading 3 dB
