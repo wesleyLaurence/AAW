@@ -211,8 +211,10 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- Compressor characters (FET, opto, vari-mu, VCA), each one's detector and
-  color.
+- A compressor character's further behavior: a feedback detector, an FET's
+  all-buttons ratio, an opto's program-dependent attack, fields for a
+  character's color or an opto's stages, if a mix needs them
+  ([compressor characters](features/compressor-characters.md)).
 - An LFO on any effect's field; a chorus in beats; a rotary speaker and a
   ring modulator; an equal-power auto-pan if the tremolo's linear one is
   heard as a dip in the middle ([modulation](features/modulation.md)).

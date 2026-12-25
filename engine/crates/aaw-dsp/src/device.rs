@@ -169,7 +169,7 @@ impl Plan {
                     hash(("eq", moving, shapes(true)))
                 }
             }
-            Effect::Compressor(c) => hash(("compressor", effect.sidechain().is_some(), c.detector_highpass_hz.map(f64::to_bits))),
+            Effect::Compressor(c) => hash(("compressor", effect.sidechain().is_some(), c.detector_highpass_hz.map(f64::to_bits), c.character)),
             Effect::Limiter(l) => {
                 latency = Limiter::latency(l.lookahead_ms, rate as f64, l.true_peak);
                 hash(("limiter", latency, l.true_peak))
@@ -436,6 +436,7 @@ impl Unit {
                     release_ms: c.release_ms,
                     knee_db: c.knee_db,
                     detector_highpass_hz: c.detector_highpass_hz,
+                    character: c.character,
                 };
                 let mut d = Compressor::new(
                     settings,

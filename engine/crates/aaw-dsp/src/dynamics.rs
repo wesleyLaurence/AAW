@@ -6,7 +6,7 @@ use crate::envelope::Knob;
 use crate::gauge::{peak, Hopper};
 use crate::svf::{band_tuning, Trap, Tuning};
 use crate::truepeak::{Between, REACH};
-use aaw_model::BandShape;
+use aaw_model::{BandShape, CompressorCharacter};
 use crate::{Clock, Frame};
 
 /// Limiter smoothing sums fixed-point dB, so sums do not depend on blocks.
@@ -147,14 +147,61 @@ pub struct CompressorSettings {
     pub knee_db: f64,
     /// A second-order Butterworth highpass on what the detector hears.
     pub detector_highpass_hz: Option<f64>,
+    pub character: CompressorCharacter,
 }
 
-/// Stereo-linked peak compressor: soft-knee static curve, release hold, attack
+/// What a VCA character's RMS detector averages over.
+const RMS_MS: f64 = 10.0;
+/// An opto character's slow stage: the share of the reduction it can hold,
+/// how long it takes to build up to it while compressing, and how many times
+/// slower than `release_ms` it lets go.
+const OPTO_SHARE: f64 = 0.5;
+const OPTO_CHARGE_MS: f64 = 1000.0;
+const OPTO_SLOW: f64 = 25.0;
+/// Over how many dB past the threshold a vari-mu's ratio rises toward its own:
+/// it is 63% of the way there this far over, 86% twice as far.
+const VARI_MU_WIDTH_DB: f64 = 4.0;
+/// Where the DC blocker after the even harmonics sits.
+const COLOR_DC_HZ: f64 = 10.0;
+/// How fast the compressed signal's peak, which the color is measured
+/// against when it is over the threshold, falls back.
+const COLOR_RELEASE_MS: f64 = 150.0;
+
+/// A character's harmonics, as amounts of an even and an odd curve on the
+/// compressed signal measured against the larger of the threshold and its
+/// own peak: with nothing taken off, and what each dB taken off adds, up to
+/// 20.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Color {
+    even: f64,
+    even_per_db: f64,
+    odd: f64,
+    odd_per_db: f64,
+}
+
+impl Color {
+    fn of(character: CompressorCharacter) -> Option<Color> {
+        match character {
+            CompressorCharacter::Clean | CompressorCharacter::Vca => None,
+            CompressorCharacter::Fet => Some(Color { even: 0.016, even_per_db: 0.0032, odd: 0.05, odd_per_db: 0.022 }),
+            CompressorCharacter::Opto => Some(Color { even: 0.016, even_per_db: 0.0008, odd: 0.0, odd_per_db: 0.0 }),
+            CompressorCharacter::VariMu => Some(Color { even: 0.03, even_per_db: 0.006, odd: 0.005, odd_per_db: 0.001 }),
+        }
+    }
+}
+
+/// Stereo-linked compressor: soft-knee static curve, release hold, attack
 /// pole. With a key, the key's level sets the reduction. The detector hears
 /// through its highpass when it has one; the mix blends the compressed signal
-/// with the input.
+/// with the input. Its character changes the detector (an RMS one for a VCA),
+/// the curve (a vari-mu's ratio rises with the level), the release (an opto's
+/// slows the longer it compressed) and adds color: even and odd harmonics of
+/// the compressed signal, against the threshold so they do not depend on the
+/// level the track sits at, growing with the reduction. Clean and VCA have no
+/// color, and clean is the compressor it was before characters.
 #[derive(Clone, Debug)]
 pub struct Compressor {
+    character: CompressorCharacter,
     slope: f64,
     knee: f64,
     alpha: f64,
@@ -162,6 +209,21 @@ pub struct Compressor {
     /// The attack pole's state.
     z: f64,
     detector: Option<Cascade>,
+    /// A VCA's mean square of each channel, and its pole.
+    mean_square: [f64; 2],
+    rms_pole: f64,
+    /// An opto's slow stage, how fast it builds and how fast it lets go.
+    slow: f64,
+    charge: f64,
+    slow_decay: f64,
+    color: Option<Color>,
+    /// The compressed signal's peak, held and falling by `env_decay`.
+    env: f64,
+    env_decay: f64,
+    /// The DC blocker's pole, and its last input and output per channel.
+    dc_pole: f64,
+    dc_in: [f64; 2],
+    dc_out: [f64; 2],
     pub threshold: Knob,
     pub makeup: Knob,
     pub mix: Knob,
@@ -176,13 +238,26 @@ pub struct Compressor {
 impl Compressor {
     pub fn new(s: CompressorSettings, threshold: Knob, makeup: Knob, mix: Knob, rate: f64, max_block: usize) -> Compressor {
         let attack = s.attack_ms * rate / 1000.0;
+        let pole = |ms: f64| (-1000.0 / (ms * rate)).exp();
         Compressor {
+            character: s.character,
             slope: 1.0 - 1.0 / s.ratio,
             knee: s.knee_db,
             alpha: if attack > 0.0 { (-1.0 / attack).exp() } else { 0.0 },
             hold: ReleaseHold::new(s.release_ms * rate / 1000.0),
             z: 0.0,
             detector: s.detector_highpass_hz.map(|hz| Cascade::new(butter(2, hz, true, rate))),
+            mean_square: [0.0; 2],
+            rms_pole: pole(RMS_MS),
+            slow: 0.0,
+            charge: 1.0 - pole(OPTO_CHARGE_MS),
+            slow_decay: pole(OPTO_SLOW * s.release_ms),
+            color: Color::of(s.character),
+            env: 0.0,
+            env_decay: pole(COLOR_RELEASE_MS),
+            dc_pole: (-2.0 * std::f64::consts::PI * COLOR_DC_HZ / rate).exp(),
+            dc_in: [0.0; 2],
+            dc_out: [0.0; 2],
             threshold,
             makeup,
             mix,
@@ -196,13 +271,39 @@ impl Compressor {
 
     #[inline]
     fn curve(&self, level: f64, threshold: f64) -> f64 {
+        if !level.is_finite() {
+            return 0.0;
+        }
         let over = level - threshold;
+        if self.character == CompressorCharacter::VariMu {
+            // The slope rises from none at the threshold toward the ratio's,
+            // as 1 - exp(-over / width): the knee is its own.
+            let w = VARI_MU_WIDTH_DB;
+            return if over > 0.0 { self.slope * (over - w * (1.0 - (-over / w).exp())) } else { 0.0 };
+        }
         let mut r = if over > 0.0 { over * self.slope } else { 0.0 };
         if self.knee > 0.0 && over.abs() <= self.knee / 2.0 {
             let x = over + self.knee / 2.0;
             r = self.slope * (x * x) / (2.0 * self.knee);
         }
-        if level.is_finite() { r } else { 0.0 }
+        r
+    }
+
+    /// The level the detector reads: the louder channel's sample peak, or
+    /// for a VCA the louder channel's mean square over `RMS_MS`, each
+    /// channel's its own so that a wide stereo signal reads as either side
+    /// does, read so that a steady sine is at its peak as the peak detector
+    /// reads it.
+    #[inline]
+    fn level(&mut self, heard: Frame) -> f64 {
+        if self.character == CompressorCharacter::Vca {
+            for (ms, x) in self.mean_square.iter_mut().zip(heard) {
+                *ms = x * x + self.rms_pole * (*ms - x * x);
+            }
+            10.0 * (2.0 * self.mean_square[0].max(self.mean_square[1])).log10()
+        } else {
+            peak_db(heard)
+        }
     }
 
     pub fn process(&mut self, x: &mut [Frame], key: Option<&[Frame]>, clock: Clock) {
@@ -216,19 +317,53 @@ impl Compressor {
             if let Some(d) = &mut self.detector {
                 heard = d.tick(heard);
             }
-            let level = peak_db(heard);
+            let level = self.level(heard);
             let mut reduction = self.hold.tick(self.curve(level, self.thresholds[i]));
+            if self.character == CompressorCharacter::Opto {
+                // The cell holds part of what it took off for longer the
+                // longer it took it off: a short peak lets go at the release,
+                // a long passage over the threshold slowly.
+                let target = OPTO_SHARE * reduction;
+                self.slow = if target > self.slow { self.slow + (target - self.slow) * self.charge } else { self.slow * self.slow_decay };
+                reduction = reduction.max(self.slow);
+            }
             if self.alpha != 0.0 {
                 reduction = (1.0 - self.alpha) * reduction + self.z;
                 self.z = self.alpha * reduction;
             }
             self.reduction.record(reduction, clock.frame + i as i64 * clock.step, &clock);
             let gain = 10f64.powf((self.makeups[i] - reduction) / 20.0);
-            // The input and the compressed signal summed, as one gain: the
-            // compressor has no latency. At 100 it is the gain exactly.
             let mix = self.mixes[i] / 100.0;
-            let gain = 1.0 - mix + mix * gain;
-            x[i] = [x[i][0] * gain, x[i][1] * gain];
+            match self.color {
+                None => {
+                    // The input and the compressed signal summed, as one
+                    // gain: the compressor has no latency. At 100 it is the
+                    // gain exactly.
+                    let gain = 1.0 - mix + mix * gain;
+                    x[i] = [x[i][0] * gain, x[i][1] * gain];
+                }
+                Some(c) => {
+                    // The compressed signal against the threshold after
+                    // makeup, or against its own peak when that is higher:
+                    // under the threshold the color fades with the level,
+                    // and over it, or with a key, the curves never reach past
+                    // 1, so they color it and do not turn it down.
+                    let wet = [x[i][0] * gain, x[i][1] * gain];
+                    self.env = peak(wet).max(self.env * self.env_decay);
+                    let reference = 10f64.powf((self.thresholds[i] + self.makeups[i]) / 20.0).max(self.env);
+                    let db = reduction.clamp(0.0, 20.0);
+                    let (even, odd) = (c.even + c.even_per_db * db, c.odd + c.odd_per_db * db);
+                    for ch in 0..2 {
+                        let u = wet[ch] / reference;
+                        let e = even * u * u / (1.0 + u * u);
+                        let blocked = e - self.dc_in[ch] + self.dc_pole * self.dc_out[ch];
+                        self.dc_in[ch] = e;
+                        self.dc_out[ch] = blocked;
+                        let wet = reference * (u + blocked - odd * (u - u.tanh()));
+                        x[i][ch] = (1.0 - mix) * x[i][ch] + mix * wet;
+                    }
+                }
+            }
             if watched {
                 self.hopper.add(peak(heard), peak(x[i]), reduction, self.thresholds[i]);
             }
@@ -239,6 +374,11 @@ impl Compressor {
     pub fn take_over(&mut self, old: &Compressor) {
         self.hold.held = old.hold.held;
         self.z = old.z;
+        self.mean_square = old.mean_square;
+        self.slow = old.slow;
+        self.env = old.env;
+        self.dc_in = old.dc_in;
+        self.dc_out = old.dc_out;
         if let (Some(new), Some(was)) = (&mut self.detector, &old.detector) {
             new.take_over(was);
         }
@@ -835,6 +975,7 @@ mod tests {
             attack_ms: 1.0,
             release_ms: 100.0,
             knee_db: knee,
+            character: CompressorCharacter::Clean,
         };
         Compressor::new(settings, Knob::new(Param::fixed(threshold), 240), Knob::new(Param::fixed(makeup), 240), Knob::new(Param::fixed(100.0), 240), 48000.0, 4096)
     }
@@ -847,6 +988,7 @@ mod tests {
             attack_ms: 1.0,
             release_ms: 100.0,
             knee_db: 0.0,
+            character: CompressorCharacter::Clean,
         };
         let fixed = |v| Knob::new(Param::fixed(v), 240);
         Compressor::new(settings, fixed(-18.0), fixed(0.0), fixed(mix), 48000.0, 4096)
@@ -921,6 +1063,222 @@ mod tests {
 
     fn amplitude(db: f64) -> f64 {
         10f64.powf(db / 20.0)
+    }
+
+    /// A 4:1 compressor of a character at a -18 dB threshold, a 6 dB knee,
+    /// 10 ms attack and 120 ms release.
+    fn character(c: CompressorCharacter, mix: f64) -> Compressor {
+        let settings = CompressorSettings {
+            detector_highpass_hz: None,
+            ratio: 4.0,
+            attack_ms: 10.0,
+            release_ms: 120.0,
+            knee_db: 6.0,
+            character: c,
+        };
+        let fixed = |v| Knob::new(Param::fixed(v), 240);
+        Compressor::new(settings, fixed(-18.0), fixed(0.0), fixed(mix), 48000.0, 4096)
+    }
+
+    /// A 1 kHz sine at a level in dBFS.
+    fn khz(db: f64, n: usize) -> Vec<Frame> {
+        tone(1000.0, amplitude(db), n)
+    }
+
+    /// The level in dB of the left channel's harmonic `k` of 1 kHz, against
+    /// the fundamental's.
+    fn harmonic(x: &[Frame], k: f64) -> f64 {
+        let at = |k: f64| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, f) in x.iter().enumerate() {
+                let w = 2.0 * PI * 1000.0 * k * i as f64 / 48000.0;
+                re += f[0] * w.cos();
+                im += f[0] * w.sin();
+            }
+            (re * re + im * im).sqrt()
+        };
+        20.0 * (at(k) / at(1.0)).log10()
+    }
+
+    /// The reduction, after the attack pole, at each frame of `x`.
+    fn reductions(c: &mut Compressor, x: &mut [Frame]) -> Vec<f64> {
+        let mut out = Vec::with_capacity(x.len());
+        for (i, f) in x.iter_mut().enumerate() {
+            c.process(std::slice::from_mut(f), None, Clock { frame: i as i64, ..clock() });
+            out.push(c.z / c.alpha);
+        }
+        out
+    }
+
+    #[test]
+    fn each_character_colors_as_it_compresses() {
+        use CompressorCharacter::*;
+        // 12 dB over the threshold, about 9 dB off, and 10 dB under it; in
+        // dB against the fundamental, the 2nd harmonic's and the 3rd's
+        // ranges, or None where the curve adds nothing.
+        type Range = Option<(f64, f64)>;
+        let cases: [(CompressorCharacter, Range, Range, f64); 5] = [
+            (Clean, None, None, -200.0),
+            (Vca, None, None, -200.0),
+            (Fet, Some((-42.0, -36.0)), Some((-40.0, -34.0)), -50.0),
+            (Opto, Some((-48.0, -43.0)), None, -50.0),
+            (VariMu, Some((-39.0, -33.0)), Some((-68.0, -58.0)), -45.0),
+        ];
+        for (c, second, third, under) in cases {
+            let mut x = khz(-6.0, 96000);
+            run(&mut character(c, 100.0), &mut x);
+            for (k, want) in [(2.0, second), (3.0, third)] {
+                let got = harmonic(&x[48000..], k);
+                match want {
+                    Some((low, high)) => assert!((low..=high).contains(&got), "{c:?} H{k}: {got}"),
+                    None => assert!(got < -90.0, "{c:?} H{k}: {got}"),
+                }
+            }
+            // Under the threshold the color is far less.
+            let mut y = khz(-28.0, 96000);
+            run(&mut character(c, 100.0), &mut y);
+            let most = harmonic(&y[48000..], 2.0).max(harmonic(&y[48000..], 3.0));
+            assert!(most < under, "{c:?} under: {most}");
+            // With none of the compressed signal the input comes out as it was.
+            let input = khz(-6.0, 9600);
+            let mut z = input.clone();
+            run(&mut character(c, 0.0), &mut z);
+            assert_eq!(z, input, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn the_color_turns_nothing_down_that_the_report_does_not_count() {
+        use CompressorCharacter::*;
+        // A sine 24 dB over a -30 dB threshold at 1.5:1, the compressed
+        // signal far over the threshold; and a loud sine ducked by a silent
+        // key, nothing taken off. What the tone loses against the input is
+        // the reduction, and for an FET's odd harmonics a little more.
+        for c in [Fet, Opto, VariMu] {
+            let input = khz(-6.0, 96000);
+            let mut x = input.clone();
+            let settings = CompressorSettings { detector_highpass_hz: None, ratio: 1.5, attack_ms: 10.0, release_ms: 120.0, knee_db: 6.0, character: c };
+            let fixed = |v| Knob::new(Param::fixed(v), 240);
+            let mut d = Compressor::new(settings, fixed(-30.0), fixed(0.0), fixed(100.0), 48000.0, 4096);
+            run(&mut d, &mut x);
+            let reported = d.z / d.alpha;
+            let lost = -(harmonic_level(&x[48000..]) / harmonic_level(&input[48000..])).log10() * 20.0;
+            let more = if c == Fet { 0.5 } else { 0.05 };
+            assert!(reported > 6.0 && (lost - reported).abs() < more, "{c:?}: {lost} against {reported}");
+            let mut y = input.clone();
+            let mut keyed = character(c, 100.0);
+            let silent = vec![[0.0; 2]; 4096];
+            for chunk in y.chunks_mut(4096) {
+                keyed.process(chunk, Some(&silent[..chunk.len()]), clock());
+            }
+            let lost = -(harmonic_level(&y[48000..]) / harmonic_level(&input[48000..])).log10() * 20.0;
+            assert!(keyed.reduction.whole.max == 0.0 && lost.abs() < 0.1, "{c:?} keyed: {lost}");
+        }
+    }
+
+    /// The amplitude of the left channel's 1 kHz.
+    fn harmonic_level(x: &[Frame]) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, f) in x.iter().enumerate() {
+            let w = 2.0 * PI * 1000.0 * i as f64 / 48000.0;
+            re += f[0] * w.cos();
+            im += f[0] * w.sin();
+        }
+        (re * re + im * im).sqrt()
+    }
+
+    #[test]
+    fn a_colored_compressor_does_not_depend_on_its_blocks() {
+        for c in [CompressorCharacter::Vca, CompressorCharacter::Fet, CompressorCharacter::Opto, CompressorCharacter::VariMu] {
+            let input: Vec<Frame> = (0..20000).map(|i| {
+                let v = (if i % 6000 < 3000 { 0.6 } else { 0.05 }) * (2.0 * PI * 330.0 * i as f64 / 48000.0).sin();
+                [v, -0.7 * v]
+            }).collect();
+            let (mut a, mut b) = (input.clone(), input.clone());
+            run(&mut character(c, 70.0), &mut a);
+            let mut d = character(c, 70.0);
+            let mut at = 0;
+            for chunk in b.chunks_mut(37) {
+                d.process(chunk, None, Clock { frame: at, ..clock() });
+                at += chunk.len() as i64;
+            }
+            assert_eq!(a, b, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_vca_reads_the_mean_square() {
+        // A steady sine is read at its peak, as the peak detector reads it.
+        let (mut a, mut b) = (khz(-6.0, 48000), khz(-6.0, 48000));
+        let mut clean = character(CompressorCharacter::Clean, 100.0);
+        let mut vca = character(CompressorCharacter::Vca, 100.0);
+        run(&mut clean, &mut a);
+        run(&mut vca, &mut b);
+        assert!((vca.reduction.whole.max - clean.reduction.whole.max).abs() < 0.1);
+        // So is a wide one, its sides a quarter cycle apart: each side's
+        // mean square, not the louder sample's.
+        let wide = |c: CompressorCharacter| {
+            let mut x: Vec<Frame> = (0..48000).map(|i| {
+                let w = 2.0 * PI * 1000.0 * i as f64 / 48000.0;
+                [0.5011872336272722 * w.sin(), 0.5011872336272722 * w.cos()]
+            }).collect();
+            let mut d = character(c, 100.0);
+            run(&mut d, &mut x);
+            d.reduction.whole.max
+        };
+        let (peak, mean) = (wide(CompressorCharacter::Clean), wide(CompressorCharacter::Vca));
+        assert!((mean - peak).abs() < 0.15, "{peak} {mean}");
+        // A 1 ms spike over a quiet tone, a tenth of what it averages over,
+        // drives it less.
+        let spike = |c: CompressorCharacter| {
+            let mut x: Vec<Frame> = (0..9600).map(|i| {
+                let v = if (4800..4848).contains(&i) { 0.9 } else { 0.01 };
+                [v, v]
+            }).collect();
+            let mut d = character(c, 100.0);
+            reductions(&mut d, &mut x).into_iter().fold(0.0, f64::max)
+        };
+        let (peak, mean) = (spike(CompressorCharacter::Clean), spike(CompressorCharacter::Vca));
+        assert!(peak > 9.0 && mean < peak - 3.0, "{peak} {mean}");
+    }
+
+    #[test]
+    fn an_opto_lets_go_slower_the_longer_it_compressed() {
+        // 9 dB off for a burst, then a tone well under the threshold: what
+        // is still off 1 s after it ends.
+        let after = |c: CompressorCharacter, burst: usize| {
+            let mut x: Vec<Frame> = khz(-6.0, burst).into_iter().chain(khz(-40.0, 60000)).collect();
+            let r = reductions(&mut character(c, 100.0), &mut x);
+            (r[burst - 1], r[burst + 4800], r[burst + 48000])
+        };
+        let (_, _, clean) = after(CompressorCharacter::Clean, 96000);
+        let (end, fast, long) = after(CompressorCharacter::Opto, 96000);
+        let (_, _, short) = after(CompressorCharacter::Opto, 2400);
+        assert!(clean < 0.01, "{clean}");
+        // Half of it goes at the release, and the rest over seconds.
+        assert!((end - 9.0).abs() < 0.1 && fast < 7.0, "{end} {fast}");
+        assert!(long > 2.5 && long < end / 2.0, "{long}");
+        // A 50 ms burst barely charges the slow stage.
+        assert!(short < 0.6, "{short}");
+    }
+
+    #[test]
+    fn a_vari_mu_ratio_rises_with_the_level() {
+        // What it takes off at a level over the threshold, held steady.
+        let off = |c: CompressorCharacter, over: f64| {
+            let mut x = khz(-18.0 + over, 48000);
+            let mut d = character(c, 100.0);
+            run(&mut d, &mut x);
+            d.reduction.whole.max
+        };
+        let at = [2.0, 6.0, 12.0, 18.0].map(|over| off(CompressorCharacter::VariMu, over));
+        // Each 6 dB more takes off more than the last, toward 4:1's 4.5.
+        let steps = [at[1] - at[0], at[2] - at[1], at[3] - at[2]];
+        assert!(steps[0] < steps[1] && steps[1] < steps[2] && steps[2] < 4.5, "{at:?}");
+        // Gentler than clean's 4:1 at every level.
+        for (over, vm) in [2.0, 6.0, 12.0, 18.0].iter().zip(at) {
+            assert!(vm < off(CompressorCharacter::Clean, *over), "{over}");
+        }
     }
 
     #[test]
@@ -1384,3 +1742,4 @@ mod tests {
         assert_eq!(whole, halves);
     }
 }
+

@@ -117,7 +117,8 @@ stream is cut into blocks, and processing never allocates.
   Butterworth filters designed as `scipy.signal.butter` designs them, RBJ
   equalizer bands (a pass band the Butterworth sections of its slope with the
   band's q on the last), the state-variable filter that automation moves, the
-  compressor, the look-ahead limiter and the tempo-synced delay. The clipper
+  compressor, with its characters' detectors, curves, release and color, the
+  look-ahead limiter and the tempo-synced delay. The clipper
   (`clipper.rs`) is the engine's own: a curve under a ceiling, run at up to
   four times the rate with only what it takes off lowpassed back. So is the
   de-esser (`dynamics.rs`): the compressor's detector on a band over a

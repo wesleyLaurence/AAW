@@ -270,6 +270,18 @@
           "title": "Makeup Db",
           "type": "number"
         },
+        "character": {
+          "default": "clean",
+          "enum": [
+            "clean",
+            "vca",
+            "fet",
+            "opto",
+            "vari_mu"
+          ],
+          "title": "Character",
+          "type": "string"
+        },
         "detector_highpass_hz": {
           "anyOf": [
             {

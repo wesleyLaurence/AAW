@@ -443,7 +443,7 @@ their slopes and an `output_db` after them, drawn in the app as one curve over
 the playing spectrum; see [parametric-eq.md](features/parametric-eq.md) and
 [eq-output.md](features/eq-output.md); a bell or a shelf with `dynamic_db` moves with what it
 hears, keyed by the eq's `sidechain` or not; see [dynamic-eq.md](features/dynamic-eq.md)), `compressor` (optional `sidechain` track, a highpass on its detector and a
-`mix_percent`; see [compressor-mix-and-detector.md](features/compressor-mix-and-detector.md)), `limiter`
+`mix_percent`; see [compressor-mix-and-detector.md](features/compressor-mix-and-detector.md); and a `character`, clean, vca, fet, opto or vari_mu; see [compressor-characters.md](features/compressor-characters.md)), `limiter`
 (with `true_peak`, a ceiling the render's estimated true peak does not pass; see
 [true-peak-limiter.md](features/true-peak-limiter.md)),
 `clipper` (a ceiling no sample passes, with a knee and oversampling; see

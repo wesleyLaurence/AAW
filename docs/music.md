@@ -194,6 +194,11 @@ under the peaks that reach it, cuts those peaks off instead and leaves the
 limiter less to do (`daw describe effects`). It distorts what it cuts, so read
 its `fraction_over_1db_reduction`, which should stay near zero, and have the
 person hear it.
+A compressor's `character` is its kind: when unsure, try `fet`, then `opto`,
+then `vari_mu` on a vocal; `opto` for a vocal or bass that should sit steady;
+`vari_mu` with slow times, driven hard, for glue and a valve's tone; `vca` for
+even control of dense material (`daw describe effects.compressor`). Have the
+person hear the change, as the color is part of the choice.
 A `de_esser` on a vocal, after its compressors, turns its esses down: set
 `frequency_hz` where they are and the threshold about 15 dB under the peak of
 what reaches it, then read its `fraction_over_1db_reduction`. A few percent to
