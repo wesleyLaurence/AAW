@@ -884,10 +884,10 @@ private struct DevicePanel: View {
         rows(effect.fields)
     }
 
-    /// A compressor's fields in two columns, the second from its detector's
-    /// highpass on, so all of them fit the shortest panel.
+    /// A compressor's fields in two columns, the second from its character
+    /// on, so all of them fit the shortest panel.
     private var compressorFields: some View {
-        columns(from: "detector_highpass_hz")
+        columns(from: "character")
     }
 
     /// A metered effect's fields: a gate's in two columns, the second from

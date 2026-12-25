@@ -156,6 +156,7 @@ const COMPRESSOR: &[Field] = &[
     log(number("release_ms", "Release", 1.0, 5000.0, 120.0, "ms")),
     number("knee_db", "Knee", 0.0, 24.0, 6.0, "dB"),
     number("makeup_db", "Makeup", -24.0, 24.0, 0.0, "dB"),
+    choice("character", "Character", &crate::schema::CompressorCharacter::NAMES, Initial::Text("clean")),
     optional(structural(log(number("detector_highpass_hz", "Detector HP", 20.0, 500.0, 0.0, "Hz"))), 100.0),
     number("mix_percent", "Mix", 0.0, 100.0, 100.0, "%"),
     Field {

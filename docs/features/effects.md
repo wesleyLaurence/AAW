@@ -58,7 +58,7 @@ render with and without it and use `daw compare`.
 |---|---|
 | `filter` | `mode` highpass/lowpass, `cutoff_hz` 10–20000, `slope_db_per_octave` 12/24/36/48 |
 | `eq` | `bands` (1–16) of `shape` bell/low_shelf/high_shelf/highpass/lowpass, `freq_hz`, `gain_db` ±24 (0 unless given), `q`, `slope_db_per_octave` 12/24/36/48 for a pass ([parametric-eq.md](parametric-eq.md)); a bell's or a shelf's `dynamic_db` ±24 or left out and `threshold_db` −60…0 (−30), and the eq's `attack_ms` (5), `release_ms` (100) and `sidechain` for them ([dynamic-eq.md](dynamic-eq.md)) |
-| `compressor` | `threshold_db`, `ratio` 1–20, `attack_ms`, `release_ms`, `knee_db`, `makeup_db`, `detector_highpass_hz` 20–500 or left out, `mix_percent`, `sidechain` ([compressor-mix-and-detector.md](compressor-mix-and-detector.md)) |
+| `compressor` | `threshold_db`, `ratio` 1–20, `attack_ms`, `release_ms`, `knee_db`, `makeup_db`, `character` clean, vca, fet, opto or vari_mu, `detector_highpass_hz` 20–500 or left out, `mix_percent`, `sidechain` ([compressor-mix-and-detector.md](compressor-mix-and-detector.md), [compressor-characters.md](compressor-characters.md)) |
 | `limiter` | `ceiling_db` −24…−0.1, `release_ms`, `lookahead_ms` 0.5–20, `true_peak` ([true-peak-limiter.md](true-peak-limiter.md)) |
 | `clipper` | `ceiling_db` −60…24, `drive_db` 0–36, `knee_db` 0–24, `oversample` 1/2/4 ([clipper.md](clipper.md)) |
 | `de_esser` | `frequency_hz` 2000–16000 (6000 unless given), `threshold_db` −60…0 (−30), `range_db` 0–24 (6), `mode` split/wide, `listen` ([de-esser.md](de-esser.md)) |
@@ -97,6 +97,11 @@ render with and without it and use `daw compare`.
   `detector_highpass_hz` is a 12 dB per octave highpass on what the detector
   hears, the key or the input, not on the audio; `mix_percent` blends the
   compressed signal with the input for parallel compression.
+  `character`, added December 25, 2026, is the kind of compressor: `clean` as
+  above unless given, `vca` an RMS detector, `fet` harmonics that grow with
+  the reduction, `opto` a release in two stages that slows the longer it
+  compressed, `vari_mu` a ratio that rises with the level and even color; see
+  [compressor-characters.md](compressor-characters.md).
   `threshold_db`, `makeup_db` and `mix_percent` can be automated (see
   [automation.md](automation.md)).
 - **sidechain**: a compressor's, a gate's or an eq's `sidechain` names another track. The key is that

@@ -2686,6 +2686,9 @@ pub struct Compressor {
     pub release_ms: f64,
     pub knee_db: f64,
     pub makeup_db: f64,
+    /// Which kind of compressor it behaves as: its detector, its curve, its
+    /// release and its color.
+    pub character: CompressorCharacter,
     /// A highpass on what the detector hears, the key or the input: the low
     /// end then drives the reduction less.
     pub detector_highpass_hz: Option<f64>,
@@ -2749,6 +2752,37 @@ pub struct Reverb {
     pub mix_percent: f64,
     pub seed: i64,
     pub bypass: bool,
+}
+
+/// The kind of compressor a `compressor` behaves as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CompressorCharacter {
+    /// A sample-peak detector, the curve as set and no color.
+    Clean,
+    /// An RMS detector: steadier on dense material, easier on a spike.
+    Vca,
+    /// The peak detector, and harmonics that grow as it takes more off.
+    Fet,
+    /// A release in two stages, slower the longer it has compressed, and a
+    /// little even color.
+    Opto,
+    /// A ratio that rises with the level over the threshold, and even color
+    /// that grows as it takes more off.
+    VariMu,
+}
+
+impl CompressorCharacter {
+    pub const NAMES: [&'static str; 5] = ["clean", "vca", "fet", "opto", "vari_mu"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CompressorCharacter::Clean => "clean",
+            CompressorCharacter::Vca => "vca",
+            CompressorCharacter::Fet => "fet",
+            CompressorCharacter::Opto => "opto",
+            CompressorCharacter::VariMu => "vari_mu",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -3324,7 +3358,7 @@ impl Effect {
             "eq" => &["type", "id", "output_db", "bands", "attack_ms", "release_ms", "sidechain", "bypass"],
             "compressor" => &[
                 "type", "id", "threshold_db", "ratio", "attack_ms", "release_ms", "knee_db",
-                "makeup_db", "detector_highpass_hz", "mix_percent", "sidechain", "bypass",
+                "makeup_db", "character", "detector_highpass_hz", "mix_percent", "sidechain", "bypass",
             ],
             "limiter" => &["type", "id", "ceiling_db", "release_ms", "lookahead_ms", "true_peak", "bypass"],
             "clipper" => &["type", "id", "ceiling_db", "drive_db", "knee_db", "oversample", "bypass"],
@@ -3413,6 +3447,15 @@ impl Effect {
                 let release_ms = float(ctx, "release_ms", 120.0, Bounds::ge_le("1", "5000"));
                 let knee_db = float(ctx, "knee_db", 6.0, Bounds::ge_le("0", "24"));
                 let makeup_db = float(ctx, "makeup_db", 0.0, Bounds::ge_le("-24", "24"));
+                let character = f.opt(ctx, "character", CompressorCharacter::Clean, |c, x| {
+                    v::literal_str(c, x, &CompressorCharacter::NAMES).map(|m| match m {
+                        "vca" => CompressorCharacter::Vca,
+                        "fet" => CompressorCharacter::Fet,
+                        "opto" => CompressorCharacter::Opto,
+                        "vari_mu" => CompressorCharacter::VariMu,
+                        _ => CompressorCharacter::Clean,
+                    })
+                });
                 let detector_highpass_hz = f.opt(ctx, "detector_highpass_hz", None, |c, x| {
                     v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "500")))
                 });
@@ -3428,6 +3471,7 @@ impl Effect {
                         release_ms: release_ms?,
                         knee_db: knee_db?,
                         makeup_db: makeup_db?,
+                        character: character?,
                         detector_highpass_hz: detector_highpass_hz?,
                         mix_percent: mix_percent?,
                         sidechain: sidechain?,
@@ -3857,6 +3901,7 @@ impl Effect {
                 o.float("release_ms", e.release_ms, 120.0);
                 o.float("knee_db", e.knee_db, 6.0);
                 o.float("makeup_db", e.makeup_db, 0.0);
+                o.str("character", e.character.as_str(), "clean");
                 o.opt("detector_highpass_hz", e.detector_highpass_hz.map(Value::Float));
                 o.float("mix_percent", e.mix_percent, 100.0);
                 o.opt("sidechain", opt_str(&e.sidechain));
