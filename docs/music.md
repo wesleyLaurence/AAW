@@ -208,6 +208,12 @@ a singer's harsh band only where they belt (a bell, `dynamic_db` −4 to −8,
 `threshold_db` a few dB under that band's belted peaks), or with the eq's
 `sidechain: kick`, the bass's low end only while the kick hits. Read how far it
 moved in `daw listen`'s `effects`.
+Motion on a part that sits still: a `tremolo` with `rate_beats` (1/2, 1/4)
+moves on the song's beats wherever it plays from; at `stereo_phase_degrees`
+180 it is an auto-pan, which widens a mono keys part or a sparse beat. A
+`phaser` or a `flanger` at a slow rate thins a dark part so it cuts through;
+keep their `mix_percent` near 50 for the notches, lower for less. Use these
+rather than lanes drawn on a utility's gain or a pan.
 A limiter holds the samples, and the mix's `estimated_true_peak_dbtp` passes
 its ceiling. For a file that is to be encoded or streamed, set `true_peak:
 true` on the master's last limiter with `ceiling_db` the true peak wanted,

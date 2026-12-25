@@ -2840,6 +2840,82 @@ pub struct Chorus {
     pub bypass: bool,
 }
 
+/// The low-frequency oscillator a tremolo, a phaser and a flanger share:
+/// its rate in Hz or, when `rate_beats` is given, one cycle in so many beats
+/// locked to the song's beats; its shape; where the left channel starts in
+/// its cycle; and how far the right channel's cycle is behind the left's.
+#[derive(Clone, Debug)]
+pub struct Sweep {
+    pub rate_hz: f64,
+    pub rate_beats: Option<Beat>,
+    pub shape: LfoShape,
+    pub phase_percent: f64,
+    pub stereo_phase_degrees: f64,
+}
+
+impl Sweep {
+    /// Beats a cycle takes, when the rate is in beats.
+    pub fn beats_exact(&self) -> Option<BigRational> {
+        self.rate_beats.as_ref().map(exact)
+    }
+
+    /// Each kind's defaults: its rate in Hz and its stereo phase.
+    pub fn defaults(kind: &str) -> (f64, f64) {
+        match kind {
+            "tremolo" => (4.0, 0.0),
+            "phaser" => (0.5, 90.0),
+            _ => (0.25, 90.0),
+        }
+    }
+
+    fn dump(&self, kind: &str, o: &mut Out) {
+        let (rate, stereo) = Sweep::defaults(kind);
+        o.float("rate_hz", self.rate_hz, rate);
+        o.opt("rate_beats", self.rate_beats.as_ref().map(Beat::to_value));
+        o.str("shape", self.shape.as_str(), "sine");
+        o.float("phase_percent", self.phase_percent, 0.0);
+        o.float("stereo_phase_degrees", self.stereo_phase_degrees, stereo);
+    }
+}
+
+/// A tremolo: the level turned down by up to `depth_percent` and up again
+/// each cycle of its LFO. At 180 degrees between the sides, an auto-pan.
+#[derive(Clone, Debug)]
+pub struct Tremolo {
+    pub id: Option<String>,
+    pub sweep: Sweep,
+    pub depth_percent: f64,
+    pub bypass: bool,
+}
+
+/// A phaser: the signal through `stages` first-order allpasses turned to a
+/// frequency its LFO moves from `low_hz` to `high_hz`, fed back and mixed
+/// under the dry signal.
+#[derive(Clone, Debug)]
+pub struct Phaser {
+    pub id: Option<String>,
+    pub sweep: Sweep,
+    pub low_hz: f64,
+    pub high_hz: f64,
+    pub stages: i64,
+    pub feedback_percent: f64,
+    pub mix_percent: f64,
+    pub bypass: bool,
+}
+
+/// A flanger: the signal through a delay its LFO moves from `delay_ms` to
+/// `delay_ms + depth_ms`, fed back and mixed under the dry signal.
+#[derive(Clone, Debug)]
+pub struct Flanger {
+    pub id: Option<String>,
+    pub sweep: Sweep,
+    pub delay_ms: f64,
+    pub depth_ms: f64,
+    pub feedback_percent: f64,
+    pub mix_percent: f64,
+    pub bypass: bool,
+}
+
 /// Saturation: the signal driven by `drive_db` into a curve, trimmed by
 /// `output_db` and mixed under the dry signal.
 #[derive(Clone, Debug)]
@@ -2982,6 +3058,9 @@ pub enum Effect {
     Delay(Delay),
     Reverb(Reverb),
     Chorus(Chorus),
+    Tremolo(Tremolo),
+    Phaser(Phaser),
+    Flanger(Flanger),
     Saturation(Saturation),
     Overdrive(Overdrive),
     Utility(Utility),
@@ -2990,7 +3069,7 @@ pub enum Effect {
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 16] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 19] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -3026,6 +3105,9 @@ impl Effect {
             Effect::Delay(_) => "delay",
             Effect::Reverb(_) => "reverb",
             Effect::Chorus(_) => "chorus",
+            Effect::Tremolo(_) => "tremolo",
+            Effect::Phaser(_) => "phaser",
+            Effect::Flanger(_) => "flanger",
             Effect::Saturation(_) => "saturation",
             Effect::Overdrive(_) => "overdrive",
             Effect::Utility(_) => "utility",
@@ -3049,6 +3131,9 @@ impl Effect {
             Effect::Delay(x) => x.bypass = bypass,
             Effect::Reverb(x) => x.bypass = bypass,
             Effect::Chorus(x) => x.bypass = bypass,
+            Effect::Tremolo(x) => x.bypass = bypass,
+            Effect::Phaser(x) => x.bypass = bypass,
+            Effect::Flanger(x) => x.bypass = bypass,
             Effect::Saturation(x) => x.bypass = bypass,
             Effect::Overdrive(x) => x.bypass = bypass,
             Effect::Utility(x) => x.bypass = bypass,
@@ -3135,6 +3220,9 @@ impl Effect {
             Effect::Delay(e) => e.id.as_deref(),
             Effect::Reverb(e) => e.id.as_deref(),
             Effect::Chorus(e) => e.id.as_deref(),
+            Effect::Tremolo(e) => e.id.as_deref(),
+            Effect::Phaser(e) => e.id.as_deref(),
+            Effect::Flanger(e) => e.id.as_deref(),
             Effect::Saturation(e) => e.id.as_deref(),
             Effect::Overdrive(e) => e.id.as_deref(),
             Effect::Utility(e) => e.id.as_deref(),
@@ -3156,6 +3244,9 @@ impl Effect {
             Effect::Delay(e) => e.bypass,
             Effect::Reverb(e) => e.bypass,
             Effect::Chorus(e) => e.bypass,
+            Effect::Tremolo(e) => e.bypass,
+            Effect::Phaser(e) => e.bypass,
+            Effect::Flanger(e) => e.bypass,
             Effect::Saturation(e) => e.bypass,
             Effect::Overdrive(e) => e.bypass,
             Effect::Utility(e) => e.bypass,
@@ -3216,7 +3307,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3247,6 +3338,15 @@ impl Effect {
                 "ping_pong", "mix_percent", "bypass",
             ],
             "chorus" => &["type", "id", "rate_hz", "depth_ms", "delay_ms", "mix_percent", "bypass"],
+            "tremolo" => &["type", "id", "rate_hz", "rate_beats", "shape", "phase_percent", "stereo_phase_degrees", "depth_percent", "bypass"],
+            "phaser" => &[
+                "type", "id", "rate_hz", "rate_beats", "shape", "phase_percent", "stereo_phase_degrees",
+                "low_hz", "high_hz", "stages", "feedback_percent", "mix_percent", "bypass",
+            ],
+            "flanger" => &[
+                "type", "id", "rate_hz", "rate_beats", "shape", "phase_percent", "stereo_phase_degrees",
+                "delay_ms", "depth_ms", "feedback_percent", "mix_percent", "bypass",
+            ],
             "saturation" => &["type", "id", "mode", "drive_db", "output_db", "mix_percent", "bypass"],
             "overdrive" => &["type", "id", "drive_db", "tone_hz", "output_db", "mix_percent", "bypass"],
             "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "bypass"],
@@ -3463,6 +3563,93 @@ impl Effect {
                         bypass: bypass?,
                     }))
                 })()
+            }
+            "tremolo" | "phaser" | "flanger" => {
+                let (rate, stereo) = Sweep::defaults(kind);
+                let rate_hz = float(ctx, "rate_hz", rate, Bounds::ge_le("0.01", "40"));
+                let rate_beats = f.opt(ctx, "rate_beats", None, |c, x| {
+                    v::optional(c, x, |c, x| {
+                        let b = beat_field(c, x)?;
+                        let exact = exact_beat(&b).expect("validated beat");
+                        if !exact.is_positive() || exact > BigRational::from_integer(64.into()) {
+                            c.value_error("rate_beats must be more than 0 and at most 64");
+                            return None;
+                        }
+                        Some(b)
+                    })
+                });
+                let shape = f.opt(ctx, "shape", LfoShape::Sine, |c, x| {
+                    v::literal_str(c, x, &LfoShape::NAMES).map(|s| match s {
+                        "triangle" => LfoShape::Triangle,
+                        "saw" => LfoShape::Saw,
+                        "square" => LfoShape::Square,
+                        "sample_hold" => LfoShape::SampleHold,
+                        _ => LfoShape::Sine,
+                    })
+                });
+                let phase_percent = float(ctx, "phase_percent", 0.0, Bounds::ge_le("0", "100"));
+                let stereo_phase_degrees = float(ctx, "stereo_phase_degrees", stereo, Bounds::ge_le("0", "360"));
+                let sweep = (|| {
+                    Some(Sweep {
+                        rate_hz: rate_hz?,
+                        rate_beats: rate_beats?,
+                        shape: shape?,
+                        phase_percent: phase_percent?,
+                        stereo_phase_degrees: stereo_phase_degrees?,
+                    })
+                })();
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                let feedback = |ctx: &mut Ctx, default: f64| float(ctx, "feedback_percent", default, Bounds::ge_le("-95", "95"));
+                let mix = |ctx: &mut Ctx| float(ctx, "mix_percent", 50.0, Bounds::ge_le("0", "100"));
+                match kind {
+                    "tremolo" => {
+                        let depth_percent = float(ctx, "depth_percent", 50.0, Bounds::ge_le("0", "100"));
+                        (|| {
+                            Some(Effect::Tremolo(Tremolo {
+                                id: id?,
+                                sweep: sweep?,
+                                depth_percent: depth_percent?,
+                                bypass: bypass?,
+                            }))
+                        })()
+                    }
+                    "phaser" => {
+                        let low_hz = float(ctx, "low_hz", 200.0, Bounds::ge_le("20", "20000"));
+                        let high_hz = float(ctx, "high_hz", 4000.0, Bounds::ge_le("20", "20000"));
+                        let stages = f.opt(ctx, "stages", 4, |c, x| v::literal_int(c, x, &[2, 4, 6, 8, 10, 12]));
+                        let feedback_percent = feedback(ctx, 0.0);
+                        let mix_percent = mix(ctx);
+                        (|| {
+                            Some(Effect::Phaser(Phaser {
+                                id: id?,
+                                sweep: sweep?,
+                                low_hz: low_hz?,
+                                high_hz: high_hz?,
+                                stages: stages?,
+                                feedback_percent: feedback_percent?,
+                                mix_percent: mix_percent?,
+                                bypass: bypass?,
+                            }))
+                        })()
+                    }
+                    _ => {
+                        let delay_ms = float(ctx, "delay_ms", 1.0, Bounds::ge_le("0.1", "10"));
+                        let depth_ms = float(ctx, "depth_ms", 4.0, Bounds::ge_le("0", "10"));
+                        let feedback_percent = feedback(ctx, 50.0);
+                        let mix_percent = mix(ctx);
+                        (|| {
+                            Some(Effect::Flanger(Flanger {
+                                id: id?,
+                                sweep: sweep?,
+                                delay_ms: delay_ms?,
+                                depth_ms: depth_ms?,
+                                feedback_percent: feedback_percent?,
+                                mix_percent: mix_percent?,
+                                bypass: bypass?,
+                            }))
+                        })()
+                    }
+                }
             }
             "saturation" => {
                 let mode = f.opt(ctx, "mode", SaturationMode::Soft, |c, x| {
@@ -3725,6 +3912,25 @@ impl Effect {
                 o.float("rate_hz", e.rate_hz, 0.8);
                 o.float("depth_ms", e.depth_ms, 3.0);
                 o.float("delay_ms", e.delay_ms, 12.0);
+                o.float("mix_percent", e.mix_percent, 50.0);
+            }
+            Effect::Tremolo(e) => {
+                e.sweep.dump("tremolo", &mut o);
+                o.float("depth_percent", e.depth_percent, 50.0);
+            }
+            Effect::Phaser(e) => {
+                e.sweep.dump("phaser", &mut o);
+                o.float("low_hz", e.low_hz, 200.0);
+                o.float("high_hz", e.high_hz, 4000.0);
+                o.int("stages", e.stages, 4);
+                o.float("feedback_percent", e.feedback_percent, 0.0);
+                o.float("mix_percent", e.mix_percent, 50.0);
+            }
+            Effect::Flanger(e) => {
+                e.sweep.dump("flanger", &mut o);
+                o.float("delay_ms", e.delay_ms, 1.0);
+                o.float("depth_ms", e.depth_ms, 4.0);
+                o.float("feedback_percent", e.feedback_percent, 50.0);
                 o.float("mix_percent", e.mix_percent, 50.0);
             }
             Effect::Saturation(e) => {

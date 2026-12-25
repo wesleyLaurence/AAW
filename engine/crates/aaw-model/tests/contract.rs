@@ -31,6 +31,9 @@ tracks:
       - {type: delay, time_beats: 1}
       - {type: reverb}
       - {type: chorus}
+      - {type: tremolo}
+      - {type: phaser}
+      - {type: flanger}
       - {type: saturation}
       - {type: overdrive}
       - {type: utility}

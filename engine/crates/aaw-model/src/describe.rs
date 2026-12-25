@@ -264,6 +264,72 @@ const CHORUS: &[Field] = &[
     number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
 ];
 
+/// The LFO's fields, which a tremolo, a phaser and a flanger share, with
+/// each one's rate and stereo phase. `rate_beats`, when given, replaces
+/// `rate_hz`; the shape, the phase and the stereo phase change without a
+/// fade, and the LFO goes on from where it was.
+const fn sweep(rate_hz: f64, stereo: f64) -> [Field; 5] {
+    [
+        log(number("rate_hz", "Rate", 0.01, 40.0, rate_hz, "Hz")),
+        Field {
+            kind: Kind::Beats,
+            default: Initial::Absent,
+            suggested: Initial::Text("1"),
+            structural: true,
+            ..number("rate_beats", "Rate in beats", 0.0, 64.0, 0.0, "beats")
+        },
+        Field { structural: false, ..choice("shape", "Shape", &crate::schema::LfoShape::NAMES, Initial::Text("sine")) },
+        number("phase_percent", "Phase", 0.0, 100.0, 0.0, "%"),
+        number("stereo_phase_degrees", "Stereo", 0.0, 360.0, stereo, "°"),
+    ]
+}
+
+const TREMOLO_SWEEP: [Field; 5] = sweep(4.0, 0.0);
+const PHASER_SWEEP: [Field; 5] = sweep(0.5, 90.0);
+const FLANGER_SWEEP: [Field; 5] = sweep(0.25, 90.0);
+
+/// A tremolo's fields. At 180 degrees between the sides it is an auto-pan.
+const TREMOLO: &[Field] = &[
+    TREMOLO_SWEEP[0],
+    TREMOLO_SWEEP[1],
+    TREMOLO_SWEEP[2],
+    TREMOLO_SWEEP[3],
+    TREMOLO_SWEEP[4],
+    number("depth_percent", "Depth", 0.0, 100.0, 50.0, "%"),
+];
+
+/// A phaser's fields. Its stages change what the device is, so a playing
+/// song fades through a change of them.
+const PHASER: &[Field] = &[
+    PHASER_SWEEP[0],
+    PHASER_SWEEP[1],
+    PHASER_SWEEP[2],
+    PHASER_SWEEP[3],
+    PHASER_SWEEP[4],
+    log(number("low_hz", "Low", 20.0, 20000.0, 200.0, "Hz")),
+    log(number("high_hz", "High", 20.0, 20000.0, 4000.0, "Hz")),
+    Field {
+        kind: Kind::Integer,
+        choices: &["2", "4", "6", "8", "10", "12"],
+        structural: true,
+        ..number("stages", "Stages", 2.0, 12.0, 4.0, "")
+    },
+    number("feedback_percent", "Feedback", -95.0, 95.0, 0.0, "%"),
+    number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
+];
+
+const FLANGER: &[Field] = &[
+    FLANGER_SWEEP[0],
+    FLANGER_SWEEP[1],
+    FLANGER_SWEEP[2],
+    FLANGER_SWEEP[3],
+    FLANGER_SWEEP[4],
+    number("delay_ms", "Delay", 0.1, 10.0, 1.0, "ms"),
+    number("depth_ms", "Depth", 0.0, 10.0, 4.0, "ms"),
+    number("feedback_percent", "Feedback", -95.0, 95.0, 50.0, "%"),
+    number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
+];
+
 const SATURATION: &[Field] = &[
     choice("mode", "Mode", &crate::schema::SaturationMode::NAMES, Initial::Text("soft")),
     number("drive_db", "Drive", 0.0, 36.0, 12.0, "dB"),
@@ -477,6 +543,9 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "delay" => DELAY,
         "reverb" => REVERB,
         "chorus" => CHORUS,
+        "tremolo" => TREMOLO,
+        "phaser" => PHASER,
+        "flanger" => FLANGER,
         "saturation" => SATURATION,
         "overdrive" => OVERDRIVE,
         "utility" => UTILITY,

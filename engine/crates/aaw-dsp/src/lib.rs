@@ -1,4 +1,4 @@
-//! Devices: the resampler, automation envelopes, the twelve effects and the
+//! Devices: the resampler, automation envelopes, the effects and the
 //! Synth, as block processors with explicit state. Output never depends on
 //! how the timeline is cut into blocks, and processing never allocates.
 
@@ -13,6 +13,7 @@ pub mod gauge;
 pub mod instrument;
 pub mod loudness;
 pub mod meter;
+pub mod modulation;
 pub mod overdrive;
 pub mod resample;
 pub mod reverb;

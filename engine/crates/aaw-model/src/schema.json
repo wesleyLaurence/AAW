@@ -800,6 +800,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -839,6 +842,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -1201,6 +1213,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -1240,6 +1255,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -1438,6 +1462,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -1477,6 +1504,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -2212,6 +2248,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -2251,6 +2290,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -2730,6 +2778,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility"
@@ -2766,6 +2817,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -3011,6 +3071,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -3050,6 +3113,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
@@ -3157,6 +3229,343 @@
         "type"
       ],
       "title": "Chorus",
+      "type": "object"
+    },
+    "Tremolo": {
+      "additionalProperties": false,
+      "description": "The level turned down by up to depth_percent and up again each cycle of its LFO; at 180 degrees between the sides, an auto-pan.",
+      "properties": {
+        "type": {
+          "const": "tremolo",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "rate_hz": {
+          "default": 4,
+          "description": "Cycles a second, unless rate_beats is given.",
+          "maximum": 40,
+          "minimum": 0.01,
+          "title": "Rate Hz",
+          "type": "number"
+        },
+        "rate_beats": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One cycle in so many beats, locked to the song's beats, in place of rate_hz: more than 0 and at most 64.",
+          "title": "Rate Beats"
+        },
+        "shape": {
+          "default": "sine",
+          "enum": [
+            "sine",
+            "triangle",
+            "saw",
+            "square",
+            "sample_hold"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "phase_percent": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Phase Percent",
+          "type": "number"
+        },
+        "stereo_phase_degrees": {
+          "default": 0,
+          "maximum": 360,
+          "minimum": 0,
+          "title": "Stereo Phase Degrees",
+          "type": "number"
+        },
+        "depth_percent": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Depth Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Tremolo",
+      "type": "object"
+    },
+    "Phaser": {
+      "additionalProperties": false,
+      "description": "The signal through first-order allpasses turned to a frequency its LFO moves from low_hz to high_hz, fed back and mixed under the dry signal.",
+      "properties": {
+        "type": {
+          "const": "phaser",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "rate_hz": {
+          "default": 0.5,
+          "description": "Cycles a second, unless rate_beats is given.",
+          "maximum": 40,
+          "minimum": 0.01,
+          "title": "Rate Hz",
+          "type": "number"
+        },
+        "rate_beats": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One cycle in so many beats, locked to the song's beats, in place of rate_hz: more than 0 and at most 64.",
+          "title": "Rate Beats"
+        },
+        "shape": {
+          "default": "sine",
+          "enum": [
+            "sine",
+            "triangle",
+            "saw",
+            "square",
+            "sample_hold"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "phase_percent": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Phase Percent",
+          "type": "number"
+        },
+        "stereo_phase_degrees": {
+          "default": 90,
+          "maximum": 360,
+          "minimum": 0,
+          "title": "Stereo Phase Degrees",
+          "type": "number"
+        },
+        "low_hz": {
+          "default": 200,
+          "maximum": 20000,
+          "minimum": 20,
+          "title": "Low Hz",
+          "type": "number"
+        },
+        "high_hz": {
+          "default": 4000,
+          "maximum": 20000,
+          "minimum": 20,
+          "title": "High Hz",
+          "type": "number"
+        },
+        "stages": {
+          "default": 4,
+          "enum": [
+            2,
+            4,
+            6,
+            8,
+            10,
+            12
+          ],
+          "title": "Stages",
+          "type": "integer"
+        },
+        "feedback_percent": {
+          "default": 0,
+          "maximum": 95,
+          "minimum": -95,
+          "title": "Feedback Percent",
+          "type": "number"
+        },
+        "mix_percent": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Mix Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Phaser",
+      "type": "object"
+    },
+    "Flanger": {
+      "additionalProperties": false,
+      "description": "The signal through a delay its LFO moves from delay_ms to delay_ms + depth_ms, fed back and mixed under the dry signal.",
+      "properties": {
+        "type": {
+          "const": "flanger",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "rate_hz": {
+          "default": 0.25,
+          "description": "Cycles a second, unless rate_beats is given.",
+          "maximum": 40,
+          "minimum": 0.01,
+          "title": "Rate Hz",
+          "type": "number"
+        },
+        "rate_beats": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One cycle in so many beats, locked to the song's beats, in place of rate_hz: more than 0 and at most 64.",
+          "title": "Rate Beats"
+        },
+        "shape": {
+          "default": "sine",
+          "enum": [
+            "sine",
+            "triangle",
+            "saw",
+            "square",
+            "sample_hold"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "phase_percent": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Phase Percent",
+          "type": "number"
+        },
+        "stereo_phase_degrees": {
+          "default": 90,
+          "maximum": 360,
+          "minimum": 0,
+          "title": "Stereo Phase Degrees",
+          "type": "number"
+        },
+        "delay_ms": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0.1,
+          "title": "Delay Ms",
+          "type": "number"
+        },
+        "depth_ms": {
+          "default": 4,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Depth Ms",
+          "type": "number"
+        },
+        "feedback_percent": {
+          "default": 50,
+          "maximum": 95,
+          "minimum": -95,
+          "title": "Feedback Percent",
+          "type": "number"
+        },
+        "mix_percent": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Mix Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Flanger",
       "type": "object"
     },
     "Saturation": {
@@ -3695,6 +4104,9 @@
                 "gate": "#/$defs/Gate",
                 "reverb": "#/$defs/Reverb",
                 "chorus": "#/$defs/Chorus",
+                "tremolo": "#/$defs/Tremolo",
+                "phaser": "#/$defs/Phaser",
+                "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "utility": "#/$defs/Utility",
@@ -3732,6 +4144,15 @@
               },
               {
                 "$ref": "#/$defs/Chorus"
+              },
+              {
+                "$ref": "#/$defs/Tremolo"
+              },
+              {
+                "$ref": "#/$defs/Phaser"
+              },
+              {
+                "$ref": "#/$defs/Flanger"
               },
               {
                 "$ref": "#/$defs/Saturation"
