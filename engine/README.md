@@ -123,7 +123,10 @@ stream is cut into blocks, and processing never allocates.
   de-esser (`dynamics.rs`): the compressor's detector on a band over a
   frequency, turning a moving high shelf down. So is the gate
   (`dynamics.rs`): the compressor's detector, opening at a threshold and
-  closing after a hold at a constant rate in dB. So is the
+  closing after a hold at a constant rate in dB. So are the tremolo, the
+  phaser and the flanger (`modulation.rs`): one LFO, whose place in beats is
+  the song's beat at the frame, through first-order allpasses or a short
+  delay fed back. So is the
   limiter's `true_peak` (`truepeak.rs`): the level between the samples as a
   render's report estimates it, through the filter of `resample_poly(x, 4,
   1)` a frame at a time, with the limiter's window 19 frames longer so that

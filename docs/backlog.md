@@ -192,7 +192,7 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   bandlimited triangle; a locate that carries a chased voice's oscillator
   phases and filter state as a render has them.
 - Glide and a sustain loop on the sampler.
-- More effects: phaser, transient shaper, multiband compressor, pitch
+- More effects: transient shaper, multiband compressor, pitch
   shift; an oversampled overdrive and saturation, as the clipper is, if what
   folds back is heard ([overdrive](features/overdrive.md)). A look-ahead on the
   gate if a hit's first half-millisecond turned down is heard, a flip to duck,
@@ -211,12 +211,11 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   edges, which read as peaks of their own; the 0.01 dB it aims under said
   in the report ([a limiter that holds a true
   peak](features/true-peak-limiter.md)).
-- A dynamic band in `eq`, its threshold and ratio and an optional key, for a
-  belted line.
 - Compressor characters (FET, opto, vari-mu, VCA), each one's detector and
   color.
-- Tremolo, autopan and a flanger synced to the tempo, beside the phaser; an
-  LFO on any effect's field.
+- An LFO on any effect's field; a chorus in beats; a rotary speaker and a
+  ring modulator; an equal-power auto-pan if the tremolo's linear one is
+  heard as a dip in the middle ([modulation](features/modulation.md)).
 - Reverb types (plate, room, hall, chamber, spring, gated) and an impulse
   response read from a file; an exciter; an amp and cabinet.
 - Pitch correction: speed, scale, vibrato and drift, and a note's pitch

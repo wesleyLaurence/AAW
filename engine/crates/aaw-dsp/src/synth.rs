@@ -490,7 +490,7 @@ fn spread(k: usize, n: usize) -> f64 {
 /// An LFO's value at phase `p` (0 to 1); `held` is a sample-and-hold's value
 /// for the cycle.
 #[inline]
-fn lfo_sample(shape: LfoShape, p: f64, held: f64) -> f64 {
+pub(crate) fn lfo_sample(shape: LfoShape, p: f64, held: f64) -> f64 {
     match shape {
         LfoShape::Sine => (TAU * p).sin(),
         LfoShape::Triangle => {

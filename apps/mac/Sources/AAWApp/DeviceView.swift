@@ -1665,8 +1665,12 @@ struct FieldControl: View {
                 Spacer(minLength: 0)
             }
         case .beats, .integer:
-            TypedValue(text: text, unit: field.unit) { typed in
-                if field.kind == .beats {
+            // An optional one, such as a tremolo's rate in beats, emptied
+            // takes the field away.
+            TypedValue(text: text, unit: field.unit, clears: field.optional) { typed in
+                if typed.isEmpty {
+                    set(.absent)
+                } else if field.kind == .beats {
                     set(.text(value: typed))
                 } else if let number = Double(typed) {
                     set(.number(value: number.rounded()))

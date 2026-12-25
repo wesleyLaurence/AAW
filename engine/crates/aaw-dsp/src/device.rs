@@ -11,6 +11,7 @@ use crate::dynamics::{Compressor, CompressorSettings, DeEsser, DeEsserSettings, 
 use crate::envelope::{Envelope, Knob, Param};
 use crate::gauge::{Gauge, Hopper};
 use crate::meter::Ring;
+use crate::modulation::{Flanger, Grid, Phaser, Sweep, Tremolo};
 use crate::overdrive::Overdrive;
 use crate::reverb::{Kernel, Reverb, Shape};
 use crate::saturation::Saturation;
@@ -115,6 +116,8 @@ pub struct Plan {
     rate: i64,
     /// A delay's time from each frame on, through the song's tempo steps.
     delay_times: Vec<(i64, usize)>,
+    /// The song's beat at each frame, for an LFO whose rate is in beats.
+    grid: Arc<Grid>,
     /// Frames by which the device delays its input.
     pub latency: usize,
     /// What decides whether another device's state fits this one: the type
@@ -142,6 +145,13 @@ impl Plan {
             Effect::Delay(d) => delay_times(d, map, rate),
             _ => Vec::new(),
         };
+        let synced = match effect {
+            Effect::Tremolo(e) => e.sweep.rate_beats.is_some(),
+            Effect::Phaser(e) => e.sweep.rate_beats.is_some(),
+            Effect::Flanger(e) => e.sweep.rate_beats.is_some(),
+            _ => false,
+        };
+        let grid = Arc::new(if synced { Grid::new(map, rate) } else { Grid::default() });
         let moves = |name: &str| lanes.get(name).is_some_and(|e| e.constant().is_none());
         let mut kernel = None;
         let mut latency = 0;
@@ -195,6 +205,9 @@ impl Plan {
                 hash(("reverb", shape.key()))
             }
             Effect::Chorus(_) => hash("chorus"),
+            Effect::Tremolo(_) => hash("tremolo"),
+            Effect::Phaser(p) => hash(("phaser", p.stages)),
+            Effect::Flanger(_) => hash("flanger"),
             Effect::Saturation(s) => hash(("saturation", s.mode)),
             Effect::Overdrive(_) => hash("overdrive"),
             // A polarity flip or a sum to mono is a jump, so a change of either
@@ -213,6 +226,7 @@ impl Plan {
             kernel,
             rate,
             delay_times,
+            grid,
             latency,
             signature,
             tap: None,
@@ -308,6 +322,9 @@ pub enum Device {
     Delay(Delay),
     Reverb(Reverb),
     Chorus(Chorus),
+    Tremolo(Tremolo),
+    Phaser(Phaser),
+    Flanger(Flanger),
     Saturation(Saturation),
     Overdrive(Overdrive),
     Utility(Utility),
@@ -344,6 +361,10 @@ impl Unit {
         let param = |name: &str, value: f64| Param::new(value, lanes.get(name));
         let knob = |name: &str, value: f64| Knob::new(Param::new(value, lanes.get(name)), glide);
         let hopper = || Hopper::new(plan.gauge.clone());
+        let lfo = |s: &aaw_model::Sweep| {
+            let beats = s.beats_exact().and_then(|b| num_traits::ToPrimitive::to_f64(&b));
+            Sweep::new(s.shape, beats, plan.grid.clone(), s.phase_percent, s.stereo_phase_degrees, knob("rate_hz", s.rate_hz), rate, max_block)
+        };
         let device = match effect {
             Effect::Filter(f) => {
                 let highpass = f.mode == FilterMode::Highpass;
@@ -489,6 +510,26 @@ impl Unit {
                 rate,
                 max_block,
             )),
+            Effect::Tremolo(e) => Device::Tremolo(Tremolo::new(lfo(&e.sweep), knob("depth_percent", e.depth_percent), max_block)),
+            Effect::Phaser(e) => Device::Phaser(Phaser::new(
+                lfo(&e.sweep),
+                knob("low_hz", e.low_hz),
+                knob("high_hz", e.high_hz),
+                e.stages as usize,
+                knob("feedback_percent", e.feedback_percent),
+                knob("mix_percent", e.mix_percent),
+                rate,
+                max_block,
+            )),
+            Effect::Flanger(e) => Device::Flanger(Flanger::new(
+                lfo(&e.sweep),
+                knob("delay_ms", e.delay_ms),
+                knob("depth_ms", e.depth_ms),
+                knob("feedback_percent", e.feedback_percent),
+                knob("mix_percent", e.mix_percent),
+                rate,
+                max_block,
+            )),
             Effect::Saturation(s) => Device::Saturation(Saturation::new(
                 s.mode,
                 knob("drive_db", s.drive_db),
@@ -562,6 +603,9 @@ impl Unit {
             Device::Delay(d) => d.process(x, clock),
             Device::Reverb(d) => d.process(x, clock),
             Device::Chorus(d) => d.process(x, clock),
+            Device::Tremolo(d) => d.process(x, clock),
+            Device::Phaser(d) => d.process(x, clock),
+            Device::Flanger(d) => d.process(x, clock),
             Device::Saturation(d) => d.process(x, clock),
             Device::Overdrive(d) => d.process(x, clock),
             Device::Utility(d) => d.process(x, clock),
@@ -607,6 +651,9 @@ impl Unit {
             (Device::Delay(new), Device::Delay(was)) => new.take_over(was),
             (Device::Reverb(new), Device::Reverb(was)) => new.take_over(was),
             (Device::Chorus(new), Device::Chorus(was)) => new.take_over(was),
+            (Device::Tremolo(new), Device::Tremolo(was)) => new.take_over(was),
+            (Device::Phaser(new), Device::Phaser(was)) => new.take_over(was),
+            (Device::Flanger(new), Device::Flanger(was)) => new.take_over(was),
             (Device::Saturation(new), Device::Saturation(was)) => new.take_over(was),
             (Device::Overdrive(new), Device::Overdrive(was)) => new.take_over(was),
             (Device::Utility(new), Device::Utility(was)) => new.take_over(was),

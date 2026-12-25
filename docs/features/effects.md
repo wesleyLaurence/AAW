@@ -66,6 +66,9 @@ render with and without it and use `daw compare`.
 | `delay` | `time_beats` (0–16, fractions allowed), `feedback_percent` 0–95, `lowcut_hz`, `highcut_hz`, `ping_pong`, `mix_percent` |
 | `reverb` | `decay_seconds` 0.1–12, `predelay_ms` 0–250, `damping_hz` 500–20000, `lowcut_hz` 20–2000, `width_percent`, `mix_percent`, `seed` |
 | `chorus` | `rate_hz` 0.05–10, `depth_ms` 0–20, `delay_ms` 1–40, `mix_percent` (50 unless given) |
+| `tremolo` | an LFO (`rate_hz` 0.01–40 or `rate_beats` locked to the song's beats, `shape`, `phase_percent`, `stereo_phase_degrees`), `depth_percent` (50); at 180 degrees an auto-pan ([modulation.md](modulation.md)) |
+| `phaser` | the LFO, `low_hz` and `high_hz` (200 and 4000), `stages` 2–12 (4), `feedback_percent` ±95 (0), `mix_percent` (50) |
+| `flanger` | the LFO, `delay_ms` 0.1–10 (1), `depth_ms` 0–10 (4), `feedback_percent` ±95 (50), `mix_percent` (50) |
 | `saturation` | `mode` soft/hard/tube, `drive_db` 0–36, `output_db` ±24, `mix_percent` |
 | `overdrive` | `drive_db` 0–60 (24 unless given), `tone_hz` 200–20000 (6000 unless given), `output_db` ±24, `mix_percent` ([overdrive.md](overdrive.md)) |
 | `utility` | `gain_db` −96…24, `pan` ±1, `width_percent` 0–400, `mono`, `mono_below_hz` 20–1000 or left out, `invert` none/left/right/both ([utility.md](utility.md)) |
@@ -172,8 +175,17 @@ render with and without it and use `daw compare`.
   interpolation. `mix_percent` 100 is the wet signal alone, a vibrato. The
   sweep is a function of the frames processed, so a render is the same bytes
   twice, and it goes on while the transport stands. Adds no latency.
+- **tremolo, phaser and flanger**: added December 24, 2026, sharing one LFO
+  whose cycle starts at the top of its shape and which, with `rate_beats`,
+  is locked to the song's beats through every tempo step. A tremolo turns
+  each channel's level down by up to `depth_percent` and up again; at
+  `stereo_phase_degrees` 180 the sides move opposite, an auto-pan. A phaser
+  is first-order allpass `stages` turned to a frequency the LFO moves from
+  `low_hz` to `high_hz`, fed back and mixed under the dry signal. A flanger
+  is a delay the LFO moves from `delay_ms` to `delay_ms + depth_ms`, fed back
+  and mixed. None adds latency. See [modulation.md](modulation.md).
 - **saturation**: the signal driven by `drive_db` into a curve, added the same
-  day. `soft` is `tanh`, odd harmonics that thicken as the drive rises; `hard`
+  day as the chorus. `soft` is `tanh`, odd harmonics that thicken as the drive rises; `hard`
   clips at full scale; `tube` is `tanh(x + 0.3x²)`, asymmetric, even harmonics
   too, with its offset removed by a one-pole highpass at 10 Hz. `output_db`
   trims the result and `mix_percent` blends it under the dry signal. No
@@ -199,9 +211,9 @@ render with and without it and use `daw compare`.
   the levels, the loudness, the spectrum and the stereo field. Bypassed, it
   measures nothing. Not offered inside a Synth's patch. See
   [analyzer.md](analyzer.md).
-- **mix_percent**: delay, reverb, chorus, saturation and overdrive output
+- **mix_percent**: delay, reverb, chorus, phaser, flanger, saturation and overdrive output
   `input × (1 − mix) + wet × mix`. The default is 100, fully wet, which is what a return
-  needs, and 50 for the chorus. When using a delay or reverb as a track insert,
+  needs, and 50 for the chorus, the phaser and the flanger. When using a delay or reverb as a track insert,
   set it lower. `mix_percent: 0` passes the input through bit-identical.
 
 Parameters are static unless an automation lane moves them; see

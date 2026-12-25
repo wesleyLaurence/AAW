@@ -97,8 +97,9 @@ Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
   warnings `daw check` gives of a valid song, each with a code (`check`); see
   [musical-checks.md](features/musical-checks.md).
 - `aaw-dsp`: bandlimited repitch, lane envelopes, the filter, EQ,
-  compressor/sidechain, de-esser, gate, limiter, clipper, delay, reverb, chorus, saturation,
-  overdrive and utility devices with explicit block state, the level between the
+  compressor/sidechain, de-esser, gate, limiter, clipper, delay, reverb, chorus,
+  tremolo, phaser and flanger (`modulation`, one LFO locked to the song's beats
+  or free in Hz), saturation, overdrive and utility devices with explicit block state, the level between the
   samples that a limiter on a true peak and the analyzer's meter read
   (`truepeak`), the spectrum tap an
   equalizer's panel
@@ -451,7 +452,9 @@ range at most, as a shelf or over the whole signal; see [de-esser.md](features/d
 `gate` (what stays under a threshold turned down by a range, with a hold, a
 hysteresis, filters on its detector and an optional `sidechain`; see
 [gate.md](features/gate.md)),
-`delay`, `reverb`, `chorus`, `saturation`, `overdrive` (a distortion with a
+`delay`, `reverb`, `chorus`, `tremolo`, `phaser` and `flanger` (an LFO in Hz
+or locked to the song's beats; a tremolo at 180 degrees is an auto-pan; see
+[modulation.md](features/modulation.md)), `saturation`, `overdrive` (a distortion with a
 tone after its curve; see [overdrive.md](features/overdrive.md)), `utility`
 (gain, pan, width, mono below a frequency, polarity; see
 [utility.md](features/utility.md)) and

@@ -77,6 +77,9 @@ in the chain shifts indexes but not ids. EQ fields are addressed per band, e.g.
 | `delay` | `feedback_percent`, `mix_percent` | linear |
 | `reverb` | `mix_percent` | linear |
 | `chorus` | `rate_hz` / `depth_ms`, `delay_ms`, `mix_percent` | log / linear |
+| `tremolo` | `rate_hz` / `depth_percent` | log / linear |
+| `phaser` | `rate_hz`, `low_hz`, `high_hz` / `feedback_percent`, `mix_percent` | log / linear |
+| `flanger` | `rate_hz` / `delay_ms`, `depth_ms`, `feedback_percent`, `mix_percent` | log / linear |
 | `saturation` | `drive_db`, `output_db`, `mix_percent` | linear |
 | `overdrive` | `tone_hz` / `drive_db`, `output_db`, `mix_percent` | log / linear |
 | `utility` | `gain_db`, `pan`, `width_percent` | linear |

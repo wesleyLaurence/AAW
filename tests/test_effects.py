@@ -658,6 +658,52 @@ def test_an_analyzer_changes_nothing(tmp_path):
     assert [e["type"] for e in load(song)["tracks"][0]["effects"]] == ["analyzer"]
 
 
+def test_modulation_moves_on_the_beat_and_sweeps(tmp_path):
+    """A tremolo in beats is loudest on each beat and silent between at full
+    depth, a lane moves its depth, and a phaser and a flanger held still cut
+    the notches their stages and delay put in a noise; past their ranges they
+    are refused."""
+    x = tone(997, 2.0)
+    beat = SR // 2
+
+    def level(y, at):
+        return np.sqrt(np.mean(y[at - 240 : at + 240, 0] ** 2))
+
+    spec = {"type": "tremolo", "rate_beats": 1, "depth_percent": 100}
+    y, report = run_chain(tmp_path / "tremolo", [spec], x)
+    assert report == [{"type": "tremolo", "latency_frames": 0}]
+    for k in range(1, 4):
+        assert level(y, k * beat) > 0.99 * level(x, k * beat)
+        assert level(y, k * beat + beat // 2) < 0.01 * level(x, k * beat)
+    # At 180 degrees the right side is loud where the left is silent.
+    pan, _ = run_chain(tmp_path / "pan", [{**spec, "stereo_phase_degrees": 180}], x)
+    assert np.sqrt(np.mean(pan[beat + beat // 2 - 240 : beat + beat // 2 + 240, 1] ** 2)) > 0.99 * level(x, beat)
+    # Held at depth 0 by a lane for the first beat, then moved to 100.
+    moved, _ = run_chain(tmp_path / "lane", [{**spec, "depth_percent": 0}], x, automation={0: {"depth_percent": [(0, 0, "hold"), (1, 100)]}})
+    assert np.array_equal(moved[: beat - 1], x[: beat - 1].astype(np.float32))
+    assert level(moved, 2 * beat + beat // 2) < 0.01 * level(x, beat)
+
+    noise = np.random.default_rng(7).standard_normal((SR, 2)) * 0.1
+
+    def notch_db(y, low, high):
+        spectrum = np.abs(np.fft.rfft(y[SR // 4 :, 0])) ** 2
+        hz = np.fft.rfftfreq(len(y) - SR // 4, 1 / SR)
+        band = lambda f: spectrum[(hz > f * 0.97) & (hz < f * 1.03)].mean()
+        return 10 * np.log10(band(low) / band(high))
+
+    # Two stages held at 1 kHz null it; a delay of 1 ms nulls 500 Hz and
+    # doubles 1 kHz.
+    phased, _ = run_chain(tmp_path / "phaser", [{"type": "phaser", "low_hz": 1000, "high_hz": 1000, "stages": 2}], noise)
+    assert notch_db(phased, 1000, 150) < -15
+    flanged, _ = run_chain(tmp_path / "flanger", [{"type": "flanger", "delay_ms": 1, "depth_ms": 0, "feedback_percent": 0}], noise)
+    assert notch_db(flanged, 500, 1000) < -15
+    dry, _ = run_chain(tmp_path / "dry", [{"type": "flanger", "mix_percent": 0}, {"type": "phaser", "mix_percent": 0}], noise)
+    assert np.array_equal(dry, noise.astype(np.float32))
+    for bad, field in [({"type": "tremolo", "rate_beats": 0}, "rate_beats"), ({"type": "phaser", "stages": 3}, "stages"), ({"type": "flanger", "depth_ms": 11}, "depth_ms")]:
+        with pytest.raises(ValueError, match=field):
+            run_chain(tmp_path / f"bad-{field}", [bad], x)
+
+
 def test_overdrive_distorts_darkens_and_mixes(tmp_path):
     """The curve adds odd harmonics, the tone takes the upper ones off, the
     output sets the top, a mix of 0 is the input, and a lane moves the drive."""

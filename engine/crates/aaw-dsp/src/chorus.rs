@@ -15,7 +15,7 @@ const LONGEST_MS: f64 = 40.0 + 20.0;
 
 /// The line `back` frames before `position`, interpolated.
 #[inline]
-fn read(line: &[Frame], position: usize, back: f64, channel: usize) -> f64 {
+pub(crate) fn read(line: &[Frame], position: usize, back: f64, channel: usize) -> f64 {
     let n = line.len();
     let back = back.clamp(1.0, (n - 2) as f64);
     let i = back as usize;
