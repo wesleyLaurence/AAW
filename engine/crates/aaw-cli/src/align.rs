@@ -97,7 +97,6 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     let whole = |ms: f64| round(delay_frames(ms, rate) as f64 / rate * 1000.0, 3);
     let wanted_b = held_b.delay_ms - lag_ms;
     let (delay_a, delay_b) = if wanted_b >= 0.0 { (held_a.delay_ms, whole(wanted_b)) } else { (whole(held_a.delay_ms - wanted_b), 0.0) };
-    let a_moved = (delay_a - held_a.delay_ms).abs() > 1e-9 && held_a.delay_ms > 0.0;
     let flip = |i: Invert| match i {
         Invert::None => Invert::Both,
         _ => Invert::None,
@@ -141,6 +140,23 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
         return Err(format!("{a} or {b} would be held back {} ms, over the {MOST_MS} ms a utility holds", delay_a.max(delay_b)));
     }
     reply["clear"] = json!(true);
+    // The tracks whose delay or polarity changes, and the other tracks lined
+    // up with an `align` of their own, perhaps to one of them: which, align
+    // cannot know.
+    let moved: Vec<&str> = [(&a, &held_a, delay_a, held_a.invert), (&b, &held_b, delay_b, invert_b)]
+        .iter()
+        .filter(|(_, was, delay, invert)| (was.delay_ms - delay).abs() > 1e-9 || was.invert != *invert)
+        .map(|(t, ..)| t.as_str())
+        .collect();
+    let others: Vec<String> = p
+        .tracks
+        .iter()
+        .filter(|t| t.id != a && t.id != b)
+        .filter(|t| {
+            t.effects.iter().any(|e| matches!(e, Effect::Utility(u) if e.id() == Some(ID) && !u.bypass && (u.delay_ms > 0.0 || u.invert != Invert::None)))
+        })
+        .map(|t| t.id.clone())
+        .collect();
     let mut notes = Vec::new();
     if !polarity_clear {
         notes.push(format!(
@@ -148,8 +164,13 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
             found.correlation
         ));
     }
-    if a_moved {
-        notes.push(format!("{a} waits longer than it did, for {b}: what was lined up to {a} before is to be lined up again"));
+    if !moved.is_empty() && !others.is_empty() {
+        notes.push(format!(
+            "{} now held back or flipped otherwise than before, and {} lined up with an align of their own: any of those lined up to {} is to be lined up to it again",
+            moved.join(" and "),
+            others.join(", "),
+            moved.join(" or ")
+        ));
     }
     if !notes.is_empty() {
         reply["note"] = json!(notes.join("; "));
@@ -198,8 +219,15 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
         return Ok(reply);
     }
     let label = format!("Align {b} to {a}");
-    // Refused if the song changed while it was measured.
-    let expect = cli.expect.clone().or_else(|| Some(aaw_model::project_hash(&p)));
+    // Refused if the song changed while it was measured: the host's song,
+    // and any --expect, must be the one read from disk.
+    let measured = aaw_model::project_hash(&p);
+    if cli.expect.as_ref().is_some_and(|x| *x != measured) {
+        return Err(format!(
+            "The song measured, {measured}, is not the one --expect names: the host's last edits may not be saved yet; nothing was changed, so try again"
+        ));
+    }
+    let expect = Some(measured);
     let done = route_expecting(cli, project, Command::Batch { commands, label: Some(label) }, None, expect)?;
     reply["changed"] = json!(true);
     if let (Some(out), Some(done)) = (reply.as_object_mut(), done.as_object()) {

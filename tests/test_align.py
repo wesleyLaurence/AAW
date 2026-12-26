@@ -149,9 +149,23 @@ def test_a_third_track_leaves_the_first_pair_lined_up(tmp_path):
     out = daw("align", path, "close", "top")
     assert out["align"]["close"]["delay_ms"] == 3.438
     assert out["align"]["top"]["delay_ms"] == pytest.approx(4.438, abs=0.03)
-    assert "note" not in out
+    # Top is new to it, but align cannot know nothing was lined up to it.
+    assert "top" in out["note"] and "room" in out["note"]
     assert daw("get", path, "tracks.close.effects.align.delay_ms") == 3.438
     assert not daw("align", path, "close", "room")["changed"]
+
+
+def test_a_delay_that_changes_names_the_tracks_lined_up_before(tmp_path):
+    # Room lined up to close: room flipped, close held back. Then top to
+    # room: room, b, is held back 1 ms more against top's lead, which moves
+    # it against close too, and the reply says so.
+    close = drums()
+    room = room_of(close)
+    top = np.concatenate([room[48:], np.zeros(48)])
+    path = project(tmp_path, {"close": close, "room": room, "top": top})
+    daw("align", path, "close", "room")
+    out = daw("align", path, "top", "room")
+    assert out["changed"] and "close" in out["note"] and "room" in out["note"]
 
 
 def test_a_polarity_the_two_hardly_share_is_left_as_it_is(tmp_path):
@@ -179,9 +193,11 @@ def test_a_bypassed_utility_of_its_own_settings_is_not_switched_on(kit):
 
 
 def test_an_edit_is_refused_unless_the_song_is_the_one_expected(kit):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not the one --expect names"):
         daw("--expect", "0" * 64, "align", kit, "close", "room")
     assert daw("get", kit, "tracks.close.effects") == []
+    sha = daw("status", kit)["project_sha256"]
+    assert daw("--expect", sha, "align", kit, "close", "room")["changed"]
 
 
 def test_unrelated_tracks_are_refused_and_left_alone(tmp_path):
