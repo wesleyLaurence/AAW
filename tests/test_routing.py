@@ -123,7 +123,8 @@ def test_reverb_spaces_have_their_own_responses(tmp_path):
     assert np.max(abs(gated[int(0.32 * SR) :])) < 1e-9
     assert np.max(abs(gated[int(0.25 * SR) : int(0.3 * SR)])) > 0.05 * np.max(abs(gated))
     spring = response("spring")
-    assert share(spring, 25) < 0.05
+    # Its highs come round first, about 18 ms in on the shortest trip.
+    assert share(spring, 15) < 0.05
     # Unless given, the space is diffuse, as every reverb was.
     plain, _ = run_chain(tmp_path / "plain", [reverb()], x)
     diffuse, _ = run_chain(tmp_path / "diffuse", [reverb(space="diffuse")], x)

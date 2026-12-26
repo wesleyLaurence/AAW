@@ -40,7 +40,7 @@ hold. `daw describe effects.reverb` says what each space is for.
 | `room` | 18, from 1.5 to 30 ms, 40% of the energy | from 5 ms | as `diffuse` |
 | `chamber` | 12, from 4 to 45 ms, 25% of the energy | rises over 20 ms | lows 0.8 times as long; damped at 0.7 times `damping_hz` |
 | `plate` | none | from 0.5 ms | lows 0.6 times as long; damped at 1.6 times `damping_hz` |
-| `spring` | none: echoes every 27 to 45 ms at 1 kHz | the coils' | the loop's feedback; damped at `damping_hz`, 5 kHz at most |
+| `spring` | none: echoes every 27 to 45 ms at 1 kHz | the coils' | `decay_seconds` in the lows; the middle 0.66 to 0.9 times as long, the top much shorter, by the loop's lowpass at `damping_hz`, 5 kHz at most |
 | `gated` | none | from 2 ms | held for `decay_seconds` as it falls 6 dB, cut over 15 ms |
 
 - **A hall, a room, a chamber and a plate** are the diffuse response's
@@ -64,12 +64,15 @@ hold. `daw describe effects.reverb` says what each space is for.
   0.1 ms and far over it hardly at all, so each trip's 300 Hz comes about
   7 ms after its 3 kHz, at any rate, since the corner is in Hz. The line is
   the trip less what the chain and the lowpass delay at 1 kHz, so a trip
-  there takes the trip's time; the feedback falls 60 dB in `decay_seconds`
-  and makes up what the lowpass takes off at 1 kHz (or a quarter of the
-  damping, when that is lower), held under 1 so the loop always dies away.
-  Each echo is spread more than the last, as a spring's are. A hiss of noise at a tenth of the
-  coils' energy, decaying with them, then a band from 150 Hz to the
-  damping (5 kHz at most) through Butterworth filters of 12 dB per octave.
+  there takes the trip's time. The feedback is set by the loop's period at
+  0 Hz, where the lowpass passes all of it, so the lows fall 60 dB in
+  `decay_seconds`; each trip the lowpass takes a little off the middle and
+  more off the top, so they fall sooner, as the damping makes every space's
+  top fall. Each echo is spread more than the last, as a spring's are. A
+  hiss of noise at a tenth of the coils' energy, falling at each frequency
+  as the coils do (the decay and the lowpass's loss over a trip of 35 ms),
+  then a band from 150 Hz to the damping (5 kHz at most) through
+  Butterworth filters of 12 dB per octave.
 - **A gated one** is noise through a Butterworth lowpass of 12 dB per
   octave at the damping, rising over 2 ms, held for `decay_seconds` as it
   falls 6 dB, then cut by a raised cosine over 15 ms; nothing follows.
@@ -96,7 +99,10 @@ In the reverb's tests, at 48 kHz:
   to 400 Hz 7.0 ms after its 2.5 to 4 kHz, at 44.1, 48 and 96 kHz alike
   (within 1.5 ms and between 6 and 10 ms in the test). A spring has under a
   tenth of its first echoes' energy before 15 ms, before the highs of its
-  shortest trip; at the lowest damping and a 4 s decay it dies away.
+  shortest trip; at the lowest damping and a 4 s decay it dies away. At a
+  decay of 1, 4 and 8 s, a spring's 150 to 400 Hz fall in 0.98, 3.92 and
+  7.46 s, its 700 to 1400 Hz in 0.90, 3.05 and 5.31 s, and its 3 to 4.5 kHz
+  in 0.55, 1.22 and 1.63 s.
 - Each is the same for the same seed and another for another, each
   channel's energy is 1, and the channels are their own.
 - A song whose reverb has no `space` renders bit for bit as before: the
@@ -132,9 +138,15 @@ costs what it did, by the response's length.
   chain's delay left out of the loop: a 29 ms coil took about 39 ms a trip,
   its lows rang about a third longer than `decay_seconds`, and its spread
   was set in frames, half as long at 96 kHz. The line now gives up what the
-  chain delays at 1 kHz, the corner is in Hz, and the feedback makes up the
-  lowpass's loss; before, the coil's 1 kHz came round at 40 ms and its
-  spread at 96 kHz was 3.4 ms.
+  chain delays at 1 kHz and the corner is in Hz; before, the coil's 1 kHz
+  came round at 40 ms and its spread at 96 kHz was 3.4 ms. That fix first
+  raised the feedback to make up the lowpass's loss at 1 kHz, so the middle
+  would fall in `decay_seconds`; the fourth review found that it raised the
+  lows' feedback with it, so a long spring's lows rang far past the
+  response's end (at 8 s, 200 Hz took about 36 s). The feedback is now the
+  lows', which the lowpass leaves alone, and the middle falls a little
+  sooner. Its hiss, which fell at the full decay up to the damping, now
+  falls as the coils do, or it outlasted their top.
 - **A spring's coils made left and right, then given as middle and
   side.** Every space's two channels are a middle and a side that the width
   makes left and right of. The first version gave the spring's two pairs

@@ -298,20 +298,20 @@ fn coil_delay(c: f64, lp: f64, hz: f64, rate: f64) -> f64 {
 
 /// A coil's response to an impulse: the loop of its round trip, `trip`
 /// frames at 1 kHz, through the allpass chain and a lowpass at `damping_hz`,
-/// fed back to fall 60 dB in `decay` seconds. The line is the trip less what
-/// the chain and the lowpass delay at 1 kHz, so a trip there takes `trip`
-/// frames; the lows take longer and the highs less. The feedback makes up
-/// what the lowpass takes off at 1 kHz, or a quarter of the damping when
-/// that is lower, so the decay holds there and the top falls faster.
+/// fed back to fall 60 dB in `decay` seconds in the lows. The line is the
+/// trip less what the chain and the lowpass delay at 1 kHz, so a trip there
+/// takes `trip` frames; the lows take a little longer and the highs less.
+/// The feedback is set by the loop's period at 0 Hz, where the lowpass
+/// passes all of it, so the lows fall 60 dB in `decay`; each trip the
+/// lowpass takes a little off the middle and more off the top, which fall
+/// sooner, as the damping makes every space's top fall.
 fn coil(trip: usize, decay: f64, damping_hz: f64, rate: f64, length: usize) -> Vec<f64> {
     let lp = (-2.0 * PI * damping_hz.min(0.45 * rate) / rate).exp();
-    let at = 2.0 * PI * (damping_hz / 4.0).min(1000.0) / rate;
-    let passed = (1.0 - lp) / (1.0 - 2.0 * lp * at.cos() + lp * lp).sqrt();
-    // Under 1, which the lowpass passes at 0 Hz, so the loop always dies away.
-    let g = (10f64.powf(-3.0 * trip as f64 / rate / decay) / passed).min(0.9999);
     let t = (PI * COIL_HZ / rate).tan();
     let c = (t - 1.0) / (t + 1.0);
     let line_frames = (trip as f64 - coil_delay(c, lp, 1000.0, rate)).round().max(1.0) as usize;
+    let period = line_frames as f64 + coil_delay(c, lp, 0.0, rate);
+    let g = 10f64.powf(-3.0 * period / rate / decay);
     let mut line = vec![0.0; line_frames];
     let mut chain = [[0.0f64; 2]; COIL];
     let (mut y, mut w) = (0.0, 0);
@@ -355,7 +355,14 @@ fn spring(shape: &Shape) -> [Vec<f64>; 2] {
         }
         c += 1;
         let raw: Vec<f64> = (0..length).map(|_| noise.normal()).collect();
-        let mut hiss = shape_decay(&raw, rate, |freq| shape.decay_seconds * (damping / freq.max(1.0)).min(1.0));
+        // The hiss falls as the coils do at each frequency: the decay, and
+        // what the loop's lowpass takes off each trip of about 35 ms.
+        let lp = (-2.0 * PI * damping.min(0.45 * rate) / rate).exp();
+        let mut hiss = shape_decay(&raw, rate, |freq| {
+            let cos = (2.0 * PI * freq / rate).cos();
+            let loss_db = -10.0 * ((1.0 - lp) * (1.0 - lp) / (1.0 - 2.0 * lp * cos + lp * lp)).log10();
+            1.0 / (1.0 / shape.decay_seconds + loss_db / 60.0 / 0.035)
+        });
         rise(&mut hiss, (0.003 * rate).round() as usize);
         let scale = (0.1 * energy(&out) / energy(&hiss)).sqrt();
         for (o, h) in out.iter_mut().zip(&hiss) {
@@ -915,10 +922,19 @@ mod tests {
     #[test]
     fn each_space_decays_in_its_time_and_is_seeded_and_normalized() {
         use ReverbSpace::*;
-        for space in [Hall, Room, Chamber, Plate, Spring] {
+        for space in [Hall, Room, Chamber, Plate] {
             let ir = spaced(space, 2.0);
             let mid = decay_time(&ir, 700.0, 1400.0);
             assert!((mid / 2.0 - 1.0).abs() < 0.1, "{space:?}: {mid}");
+        }
+        // A spring's decay is its lows', in every length; its middle falls a
+        // little sooner, its top much sooner.
+        for decay in [1.0, 4.0, 8.0] {
+            let ir = spaced(Spring, decay);
+            let (low, mid, top) = (decay_time(&ir, 150.0, 400.0), decay_time(&ir, 700.0, 1400.0), decay_time(&ir, 3000.0, 4500.0));
+            assert!((low / decay - 1.0).abs() < 0.1, "{decay}: lows {low}");
+            assert!(mid < low && mid > 0.6 * decay, "{decay}: middle {mid}");
+            assert!(top < mid, "{decay}: top {top} against {mid}");
         }
         for space in ReverbSpace::NAMES.iter().skip(1).map(|_| ()).zip([Hall, Room, Chamber, Plate, Spring, Gated]).map(|(_, s)| s) {
             let a = spaced(space, 1.0);
