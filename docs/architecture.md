@@ -101,7 +101,8 @@ Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
   tremolo, phaser and flanger (`modulation`, one LFO locked to the song's beats
   or free in Hz), saturation, overdrive, amp (gain stages oversampled through
   the clipper's kernels, and a cabinet), exciter (a band's harmonics from its
-  analytic signal, oversampled the same way) and utility devices with explicit block state, the level between the
+  analytic signal, oversampled the same way) and utility devices with explicit block state, the lag and polarity of two
+  signals of one source (`align`, GCC-PHAT over windowed blocks, for `daw align`; see [time-alignment.md](features/time-alignment.md)), the level between the
   samples that a limiter on a true peak and the analyzer's meter read
   (`truepeak`), the spectrum tap an
   equalizer's panel
@@ -461,8 +462,8 @@ tone after its curve; see [overdrive.md](features/overdrive.md)), `amp` (a
 voicing's gain stages, tone knobs and a speaker cabinet; see
 [amp.md](features/amp.md)), `exciter` (a band's harmonics added; see
 [exciter.md](features/exciter.md)), `utility`
-(gain, pan, width, mono below a frequency, polarity; see
-[utility.md](features/utility.md)) and
+(gain, pan, width, mono below a frequency, polarity and a delay in whole
+frames; see [utility.md](features/utility.md)) and
 `analyzer` (changes nothing; the app shows the sound through it, in the
 device panel and in a window of its own; see
 [analyzer.md](features/analyzer.md); not inside a Synth patch) and `device`

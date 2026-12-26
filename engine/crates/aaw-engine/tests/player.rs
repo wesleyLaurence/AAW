@@ -428,6 +428,34 @@ fn dragging_levels_and_knobs_does_not_click() {
 }
 
 #[test]
+fn a_utilitys_delay_changed_while_playing_crossfades_without_a_gap() {
+    use aaw_model::{Effect, Invert, Utility};
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_tone_song(dir.path());
+    let mut cache = Cache::default();
+    let delayed = |ms: f64| {
+        move |p: &mut aaw_model::Project| {
+            let u = Utility { id: Some("align".into()), gain_db: 0.0, pan: 0.0, width_percent: 100.0, mono: false, mono_below_hz: None, invert: Invert::None, delay_ms: ms, bypass: false };
+            p.tracks[0].effects.insert(0, Effect::Utility(u));
+        }
+    };
+    let base = tone(&path, &mut cache, delayed(50.0));
+    let (mut control, mut player) = started(&base, 0);
+    let mut out = pull(&mut player, 48000);
+    let later = tone(&path, &mut cache, delayed(60.0));
+    assert_eq!(later.structure, base.structure, "a delay keeps the structure");
+    control.load(later).unwrap();
+    out.extend(pull(&mut player, 24000));
+    // Every 5 ms after the edit holds most of the level before it: the new
+    // delay plays from the input both kept, never silence while it fills.
+    let rms = |x: &[Frame]| (x.iter().map(|f| f[0] * f[0]).sum::<f64>() / x.len() as f64).sqrt();
+    let before = rms(&out[40000..48000]);
+    for w in out[48000..60000].chunks(240) {
+        assert!(rms(w) > 0.5 * before, "{} against {before}", rms(w));
+    }
+}
+
+#[test]
 fn a_tail_rings_through_an_edit_a_locate_and_a_stop() {
     let dir = tempfile::tempdir().unwrap();
     let path = write_tone_song(dir.path());

@@ -415,7 +415,9 @@ pub const VELOCITY: &[Field] = &[
 const RACK: &[Field] = &[];
 
 /// A utility's fields. `mono`, `mono_below_hz` and `invert` change the
-/// device's structure, so a playing song fades through them.
+/// device's structure, so a playing song fades through them; `delay_ms`
+/// crossfades within the device, and like them is not automated and is set
+/// when a drag ends.
 const UTILITY: &[Field] = &[
     number("gain_db", "Gain", -96.0, 24.0, 0.0, "dB"),
     number("pan", "Pan", -1.0, 1.0, 0.0, ""),
@@ -423,6 +425,7 @@ const UTILITY: &[Field] = &[
     flag("mono", "Mono", false),
     optional(structural(log(number("mono_below_hz", "Mono below", 20.0, 1000.0, 0.0, "Hz"))), 120.0),
     choice("invert", "Invert", &crate::schema::Invert::NAMES, Initial::Text("none")),
+    structural(number("delay_ms", "Delay", 0.0, 100.0, 0.0, "ms")),
 ];
 
 /// The fields of a sampler's pad that the Sampler device sets, in the order

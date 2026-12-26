@@ -32,6 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod batch;
+mod align;
 mod follow;
 mod warp;
 mod generate;
@@ -69,7 +70,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Play and record", &["host", "close", "play", "stop", "locate", "loop", "record", "audio-device"]),
-    ("Render and measure", &["render", "listen", "look", "compare", "joins", "export"]),
+    ("Render and measure", &["render", "listen", "look", "compare", "align", "joins", "export"]),
     (
         "Sounds and libraries",
         &["samples", "reference", "separate", "transcribe", "generate", "patch", "rack", "favorite", "plugin", "keys"],
@@ -320,6 +321,26 @@ enum Top {
         /// Frames rendered at a time; the output does not depend on it.
         #[arg(long, hide = true)]
         block_size: Option<usize>,
+    },
+    /// Line up two tracks of one source, two microphones on a drum or a DI
+    /// and its amp: their offset and polarity measured from the song as it
+    /// plays, the earlier held back and the later flipped by a utility named
+    /// align at the head of its chain, as one undo step.
+    Align {
+        project: Song,
+        /// The track the other is lined up to, by its ID or its name.
+        a: String,
+        /// The track lined up to it.
+        b: String,
+        /// Measure over this section alone, where the two play together.
+        #[arg(long)]
+        section: Option<String>,
+        /// The furthest apart they are looked for, either way.
+        #[arg(long, default_value_t = 30.0)]
+        max_ms: f64,
+        /// Measure and say what would change, changing nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// List every scheduled hit: its start frame, track, pad and release frame.
     Schedule { project: Song },
@@ -2187,13 +2208,18 @@ fn headless(project: &Path, request: Request, play: Option<PlayArgs>) -> Result<
 
 /// Sends a command to the project's host, or runs it headless.
 fn route(cli: &Cli, project: &Path, command: Command, play: Option<PlayArgs>) -> Result<Json> {
+    route_expecting(cli, project, command, play, cli.expect.clone())
+}
+
+/// `route`, refused unless the song's project_sha256 is `expect`.
+fn route_expecting(cli: &Cli, project: &Path, command: Command, play: Option<PlayArgs>, expect: Option<String>) -> Result<Json> {
     let request = Request {
         command,
         origin: match cli.origin {
             Who::Agent => Origin::Agent,
             Who::User => Origin::User,
         },
-        expect: cli.expect.clone(),
+        expect,
         gesture: None,
     };
     // A move's own reply says where the project went.
@@ -2367,6 +2393,7 @@ fn run(cli: &Cli) -> Result<Json> {
             )
             .map(value)
         }
+        Top::Align { project, a, b, section, max_ms, dry_run } => align::run(cli, project, a, b, section.as_deref(), *max_ms, *dry_run),
         Top::Schedule { project } => {
             let p = aaw_model::load(&files(project), false).map_err(text)?;
             let triggers: Vec<Json> = schedule(&p)
@@ -3624,6 +3651,7 @@ fn name(top: &Top) -> String {
         Top::Apply { .. } => "apply".into(),
         Top::Model { .. } => "model".into(),
         Top::Render { .. } => "render".into(),
+        Top::Align { .. } => "align".into(),
         Top::Schedule { .. } => "schedule".into(),
         Top::Host { .. } => "host".into(),
         Top::Close { .. } => "close".into(),

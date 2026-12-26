@@ -239,30 +239,15 @@ fn clipped(p: &Project, peak: f64, names: &[(&str, StemKind)], peaks: &[f64]) ->
     format!("Unsafe PCM export: the mix peaks at {:+.2} dBFS{stems}; {fix}", db(peak))
 }
 
-/// Renders a project the way `daw render` does: the whole song, one track,
-/// group or return as its stem, or one section.
-pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
-    if opts.block_size == 0 {
-        return Err("block_size must be positive".into());
-    }
-    let before = Instant::now();
-    let p: Project = aaw_model::load(path, true).map_err(|e| e.to_string())?;
+/// The session's frames and, with a section, the section's first and last:
+/// what a render is of.
+fn extent(p: &Project, section: Option<&str>) -> Result<(i64, Option<(i64, i64)>), String> {
     let rate = p.session.sample_rate;
     let map = p.tempo_map();
-    // A stem's track, group or return by its ID, or by its name.
-    let named;
-    let opts = match &opts.track {
-        Some(t) => {
-            let id = p.find_row(t)?.ok_or_else(|| format!("Unknown track, group or return: {t}"))?.to_string();
-            named = RenderOptions { track: Some(id), ..opts.clone() };
-            &named
-        }
-        None => opts,
-    };
-    let region = match &opts.section {
+    let region = match section {
         None => None,
         Some(name) => {
-            let matches: Vec<_> = p.sections.iter().filter(|s| &s.id == name).collect();
+            let matches: Vec<_> = p.sections.iter().filter(|s| s.id == name).collect();
             if matches.len() != 1 {
                 return Err(format!("Unknown or ambiguous section: {name}"));
             }
@@ -283,6 +268,86 @@ pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
     if total > rate * 60 * 15 {
         return Err("MVP render limit is 15 minutes".into());
     }
+    Ok((total, region))
+}
+
+/// The song with every mute and solo cleared, a Sampler's pads' too: what
+/// `stems` renders.
+pub fn unmuted(p: &Project) -> Project {
+    let mut p = p.clone();
+    for t in &mut p.tracks {
+        (t.mute, t.solo) = (false, false);
+        if let Some(aaw_model::Midi { instrument: Some(aaw_model::Instrument::Sampler(s)), .. }) = &mut t.midi {
+            for pad in s.pads.values_mut() {
+                (pad.mute, pad.solo) = (false, false);
+            }
+        }
+    }
+    for g in &mut p.groups {
+        (g.mute, g.solo) = (false, false);
+    }
+    for r in &mut p.returns {
+        r.mute = false;
+    }
+    p
+}
+
+/// The stems of `rows`, tracks, groups or returns by their IDs, as a render
+/// of the whole song or of `section` has them, before the master's gain and
+/// end fade, which are the same in every stem; in memory, nothing written.
+/// Mute and solo are left out, as a person's listening: a track muted, or
+/// silent by another's solo, has its stem as it would sound. `devices` are
+/// to be the caches of the song `unmuted` makes.
+pub fn stems(path: &Path, rows: &[&str], section: Option<&str>, devices: crate::custom::Caches) -> Result<(i64, Vec<Vec<Frame>>), String> {
+    let p = unmuted(&aaw_model::load(path, true).map_err(|e| e.to_string())?);
+    let (_, region) = extent(&p, section)?;
+    let directory = path.parent().unwrap_or(Path::new("."));
+    let mut cache = Cache::default();
+    cache.set_devices(devices);
+    let program = Arc::new(compile_scoped(&p, directory, &mut cache, Scope::Song)?);
+    let names = program.stems();
+    let wanted: Vec<usize> = rows
+        .iter()
+        .map(|row| names.iter().position(|(name, _)| name == row).ok_or_else(|| format!("{row} has no stem in a render")))
+        .collect::<Result<_, _>>()?;
+    let (first, last) = region.unwrap_or((0, program.total as i64));
+    let mut out: Vec<Vec<Frame>> = vec![Vec::with_capacity((last - first).max(0) as usize); rows.len()];
+    let block_size = RenderOptions::default().block_size;
+    let mut renderer = Renderer::new(program.clone(), 0, block_size);
+    let mut block = vec![[0.0; 2]; block_size];
+    while !renderer.finished() {
+        let n = block_size.min(program.total + program.latency - renderer.position());
+        renderer.render(&mut block[..n], |index, post, at| {
+            let Some(k) = wanted.iter().position(|w| *w == index) else { return };
+            let lo = (first - at).clamp(0, post.len() as i64) as usize;
+            let hi = (last - at).clamp(0, post.len() as i64) as usize;
+            out[k].extend_from_slice(&post[lo..hi]);
+        });
+    }
+    Ok((p.session.sample_rate, out))
+}
+
+/// Renders a project the way `daw render` does: the whole song, one track,
+/// group or return as its stem, or one section.
+pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {
+    if opts.block_size == 0 {
+        return Err("block_size must be positive".into());
+    }
+    let before = Instant::now();
+    let p: Project = aaw_model::load(path, true).map_err(|e| e.to_string())?;
+    let rate = p.session.sample_rate;
+    let map = p.tempo_map();
+    // A stem's track, group or return by its ID, or by its name.
+    let named;
+    let opts = match &opts.track {
+        Some(t) => {
+            let id = p.find_row(t)?.ok_or_else(|| format!("Unknown track, group or return: {t}"))?.to_string();
+            named = RenderOptions { track: Some(id), ..opts.clone() };
+            &named
+        }
+        None => opts,
+    };
+    let (total, region) = extent(&p, opts.section.as_deref())?;
     let directory = path.parent().unwrap_or(Path::new("."));
     // A track, group or return preview is its stem: it needs the tracks that
     // key or feed it, and omits the master chain.

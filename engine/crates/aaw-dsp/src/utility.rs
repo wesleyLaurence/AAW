@@ -1,5 +1,5 @@
 //! The utility: the small channel moves that need no other device, in this
-//! order. `invert` flips the polarity of a channel or both; `mono` sums the
+//! order. `delay_ms` holds the signal back by whole frames; `invert` flips the polarity of a channel or both; `mono` sums the
 //! channels to their average; `mono_below_hz` sums only what lies below it,
 //! through a Linkwitz-Riley crossover of 24 dB per octave: each channel's
 //! highs plus the lows of the middle, which meet flat, so a bass stays in the
@@ -15,6 +15,18 @@ use aaw_model::Invert;
 
 #[derive(Clone, Debug)]
 pub struct Utility {
+    /// The last `MOST_MS` of input, a ring of it, and where the next frame
+    /// is written: kept with or without a delay, so a new delay played from
+    /// a crossfade starts with what came before rather than silence.
+    history: Vec<Frame>,
+    at: usize,
+    /// The frames held back.
+    delay: usize,
+    /// While a delay taken over from another is crossfaded to this one: what
+    /// was heard, and the crossfade's frames still to go.
+    from: Option<(Heard, usize)>,
+    /// How long a crossfade from another delay takes, in frames.
+    crossfade: usize,
     invert: Invert,
     mono: bool,
     /// The crossover, when a frequency is given: the highpass on both
@@ -46,8 +58,14 @@ pub(crate) fn linkwitz_riley(cutoff_hz: f64, highpass: bool, rate: f64) -> Vec<S
 }
 
 impl Utility {
-    pub fn new(invert: Invert, mono: bool, mono_below_hz: Option<f64>, gain: Knob, pan: Knob, width: Knob, rate: f64, max_block: usize) -> Utility {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(invert: Invert, mono: bool, mono_below_hz: Option<f64>, delay_ms: f64, gain: Knob, pan: Knob, width: Knob, rate: f64, max_block: usize) -> Utility {
         Utility {
+            history: vec![[0.0; 2]; delay_frames(MOST_MS, rate) + 1],
+            at: 0,
+            delay: delay_frames(delay_ms, rate).min(delay_frames(MOST_MS, rate)),
+            from: None,
+            crossfade: delay_frames(CROSSFADE_MS, rate).max(1),
             invert,
             mono,
             // Another frequency is another signature, so the filters never
@@ -68,6 +86,34 @@ impl Utility {
         self.width.fill(clock.frame, clock.step, &mut widths[..n]);
         for i in 0..n {
             let mut f = x[i];
+            let size = self.history.len();
+            self.history[self.at] = f;
+            let tap = |delay: usize| self.history[(self.at + size - delay) % size];
+            let crossfade = self.crossfade;
+            match &mut self.from {
+                Some((heard, left)) => {
+                    // A raised cosine from what was heard to the new tap.
+                    let was = match heard {
+                        Heard::Tap(d) => tap(*d),
+                        Heard::Fade { from, to, left: inner } => {
+                            let was = mix(tap(*from), tap(*to), weight(*inner, crossfade));
+                            *inner -= 1;
+                            if *inner == 0 {
+                                *heard = Heard::Tap(*to);
+                            }
+                            was
+                        }
+                    };
+                    f = mix(was, tap(self.delay), weight(*left, crossfade));
+                    *left -= 1;
+                    if *left == 0 {
+                        self.from = None;
+                    }
+                }
+                None if self.delay > 0 => f = tap(self.delay),
+                None => {}
+            }
+            self.at = (self.at + 1) % size;
             match self.invert {
                 Invert::None => {}
                 Invert::Left => f[0] = -f[0],
@@ -102,7 +148,36 @@ impl Utility {
 
     /// Continues from `old`: the crossover keeps its state and the knobs
     /// glide to their own values.
-    pub fn take_over(&mut self, old: &Utility) {
+    pub fn take_over(&mut self, old: &mut Utility) {
+        if self.history.len() == old.history.len() {
+            // Swapped, not copied: the old one's ring is freed off the audio
+            // thread with it.
+            std::mem::swap(&mut self.history, &mut old.history);
+            self.at = old.at;
+            self.from = match old.from {
+                // The same delay still crossfading goes on where it was.
+                Some(fade) if old.delay == self.delay => Some(fade),
+                // Another delay mid-crossfade crossfades from that crossfade,
+                // which goes on under it. One already under another is
+                // taken as the tap heard more of it: three delays within one
+                // crossfade.
+                Some((heard, left)) => {
+                    let from = match heard {
+                        Heard::Tap(d) => d,
+                        Heard::Fade { from, to, left: inner } => {
+                            if 2 * inner > self.crossfade {
+                                from
+                            } else {
+                                to
+                            }
+                        }
+                    };
+                    Some((Heard::Fade { from, to: old.delay, left }, self.crossfade))
+                }
+                None if old.delay != self.delay => Some((Heard::Tap(old.delay), self.crossfade)),
+                None => None,
+            };
+        }
         if let (Some(new), Some(was)) = (&mut self.crossover, &old.crossover) {
             new.0.take_over(&was.0);
             new.1.take_over(&was.1);
@@ -111,6 +186,36 @@ impl Utility {
         self.pan.take_over(&old.pan);
         self.width.take_over(&old.width);
     }
+}
+
+/// What a delay crossfades from: another delay's tap, or a crossfade still
+/// going between two, which goes on under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Heard {
+    Tap(usize),
+    Fade { from: usize, to: usize, left: usize },
+}
+
+/// The weight of the new side of a raised-cosine crossfade `left` frames
+/// from its end.
+fn weight(left: usize, crossfade: usize) -> f64 {
+    0.5 - 0.5 * (std::f64::consts::PI * (1.0 - left as f64 / crossfade as f64)).cos()
+}
+
+fn mix(was: Frame, now: Frame, w: f64) -> Frame {
+    [was[0] + w * (now[0] - was[0]), was[1] + w * (now[1] - was[1])]
+}
+
+/// The longest delay a utility holds, in ms.
+pub const MOST_MS: f64 = 100.0;
+
+/// How long a delay changed while the song plays crossfades, in ms, as the
+/// delay effect's time does.
+const CROSSFADE_MS: f64 = 20.0;
+
+/// The whole frames `delay_ms` holds back at `rate`, the nearest.
+pub fn delay_frames(delay_ms: f64, rate: f64) -> usize {
+    (delay_ms / 1000.0 * rate).round() as usize
 }
 
 /// A gain after a device's own processing, as an equalizer's `output_db`:
@@ -163,7 +268,7 @@ mod tests {
 
     fn utility(invert: Invert, mono: bool, below: Option<f64>, gain: f64, pan: f64, width: f64) -> Utility {
         let knob = |v: f64| Knob::new(Param::fixed(v), 240);
-        Utility::new(invert, mono, below, knob(gain), knob(pan), knob(width), RATE, 4096)
+        Utility::new(invert, mono, below, 0.0, knob(gain), knob(pan), knob(width), RATE, 4096)
     }
 
     /// A second of two tones: 60 Hz in the middle, 2 kHz on the left alone.
@@ -200,6 +305,94 @@ mod tests {
     fn at_rest_it_passes_the_signal_through_bit_identical() {
         let x = signal();
         assert_eq!(through(utility(Invert::None, false, None, 0.0, 0.0, 100.0), x.clone()), x);
+    }
+
+    #[test]
+    fn a_delay_holds_the_signal_back_whole_frames_across_blocks() {
+        let knob = |v: f64| Knob::new(Param::fixed(v), 240);
+        let delayed = |ms: f64| Utility::new(Invert::Both, false, None, ms, knob(0.0), knob(0.0), knob(100.0), RATE, 4096);
+        let x = signal();
+        // 1 ms is 48 frames; 1.01 ms the nearest whole frame, 48 too.
+        for ms in [1.0, 1.01] {
+            let y = through(delayed(ms), x.clone());
+            assert!(y[..48].iter().all(|f| *f == [0.0, 0.0]));
+            assert!(y[48..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
+        }
+        // In blocks shorter than the delay, as long as it, and longer.
+        let mut u = delayed(2.5);
+        let mut y = x.clone();
+        for (i, chunk) in y.chunks_mut(37).enumerate() {
+            let n = [37, 120, 4096][i % 3].min(chunk.len());
+            u.process(&mut chunk[..n], clock());
+            u.process(&mut chunk[n..], clock());
+        }
+        assert!(y[120..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
+        // A new instance goes on from the old one's input: the same delay at
+        // once, another crossfaded from the old one's tap over 20 ms, from
+        // none too, never silent while its delay fills.
+        for (was, now) in [(1.0, 1.0), (0.0, 2.0), (2.0, 0.5), (50.0, 60.0)] {
+            let (w, n) = (delay_frames(was, RATE), delay_frames(now, RATE));
+            let mut old = delayed(was);
+            let mut first = x[..20000].to_vec();
+            for chunk in first.chunks_mut(4096) {
+                old.process(chunk, clock());
+            }
+            let mut new = delayed(now);
+            new.take_over(&mut old);
+            let mut rest = x[20000..24000].to_vec();
+            new.process(&mut rest, clock());
+            let at = |i: usize, d: usize| [-x[20000 + i - d][0], -x[20000 + i - d][1]];
+            assert_eq!(rest[0], at(0, w), "{was} to {now}");
+            assert_eq!(rest[960], at(960, n), "{was} to {now}");
+            // In between, each frame between the two taps' frames.
+            for (i, f) in rest[..960].iter().enumerate() {
+                let (a, b) = (at(i, w)[0], at(i, n)[0]);
+                assert!(f[0] >= a.min(b) - 1e-12 && f[0] <= a.max(b) + 1e-12, "{was} to {now} at {i}");
+            }
+        }
+        // Taken over mid-crossfade at the same delay, it goes on as if
+        // nothing had happened.
+        let run = |cut: Option<usize>| {
+            let mut old = delayed(50.0);
+            let mut head = x[..20000].to_vec();
+            for chunk in head.chunks_mut(4096) {
+                old.process(chunk, clock());
+            }
+            let mut u = delayed(60.0);
+            u.take_over(&mut old);
+            let mut rest = x[20000..22000].to_vec();
+            match cut {
+                None => u.process(&mut rest, clock()),
+                Some(k) => {
+                    u.process(&mut rest[..k], clock());
+                    let mut again = delayed(60.0);
+                    again.take_over(&mut u);
+                    again.process(&mut rest[k..], clock());
+                }
+            }
+            rest
+        };
+        assert_eq!(run(Some(480)), run(None));
+        // Another delay mid-crossfade goes on from the mix heard: no step
+        // between one frame and the next bigger than the signal's own.
+        let mut old = delayed(50.0);
+        let mut head = x[..20000].to_vec();
+        for chunk in head.chunks_mut(4096) {
+            old.process(chunk, clock());
+        }
+        let mut u = delayed(60.0);
+        u.take_over(&mut old);
+        let mut rest = x[20000..22000].to_vec();
+        u.process(&mut rest[..480], clock());
+        let mut again = delayed(70.0);
+        again.take_over(&mut u);
+        again.process(&mut rest[480..], clock());
+        let own = x.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f64::max);
+        let step = rest.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f64::max);
+        assert!(step < 1.2 * own, "{step} against {own}");
+        assert_eq!(rest[1999], [-x[22000 - 1 - 3360][0], -x[22000 - 1 - 3360][1]]);
+        assert_eq!(delay_frames(0.0, RATE), 0);
+        assert_eq!(delay_frames(100.0, 96000.0), 9600);
     }
 
     #[test]

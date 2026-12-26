@@ -37,6 +37,10 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // A utility's delay; a chorus, a flanger and a device's fields have
+        // the key too, so only a mapping with mono_below_hz, a utility's,
+        // loses it.
+        vec![Added { key: "delay_ms", default: Value::Float(0.0), beside: Some("mono_below_hz"), unless: None }],
         // A reverb's space.
         vec![added("space", Value::str("diffuse"))],
         // A compressor's character.

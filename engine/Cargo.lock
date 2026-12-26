@@ -6,6 +6,7 @@ version = 4
 name = "aaw-cli"
 version = "0.1.0"
 dependencies = [
+ "aaw-dsp",
  "aaw-engine",
  "aaw-host",
  "aaw-model",

@@ -3194,6 +3194,10 @@ pub struct Utility {
     pub mono: bool,
     pub mono_below_hz: Option<f64>,
     pub invert: Invert,
+    /// How long the signal is held back, in milliseconds, as a whole number
+    /// of frames at the song's rate: a track lined up with another of the
+    /// same source (`daw align`). Not a latency, so nothing makes it up.
+    pub delay_ms: f64,
     pub bypass: bool,
 }
 
@@ -3584,7 +3588,7 @@ impl Effect {
                 "clean_below_hz", "output_db", "mix_percent", "bypass",
             ],
             "exciter" => &["type", "id", "band", "frequency_hz", "harmonics", "drive_db", "mix_percent", "bypass"],
-            "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "bypass"],
+            "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "delay_ms", "bypass"],
             "analyzer" => &["type", "id", "bypass"],
             "rack" => &["type", "id", "name", "effects", "bypass"],
             "device" => &["type", "id", "name", "version", "fields", "bypass"],
@@ -4024,6 +4028,7 @@ impl Effect {
                         _ => Invert::None,
                     })
                 });
+                let delay_ms = float(ctx, "delay_ms", 0.0, Bounds::ge_le("0", "100"));
                 let bypass = f.opt(ctx, "bypass", false, v::boolean);
                 (|| {
                     Some(Effect::Utility(Utility {
@@ -4034,6 +4039,7 @@ impl Effect {
                         mono: mono?,
                         mono_below_hz: mono_below_hz?,
                         invert: invert?,
+                        delay_ms: delay_ms?,
                         bypass: bypass?,
                     }))
                 })()
@@ -4301,6 +4307,7 @@ impl Effect {
                 o.bool("mono", e.mono, false);
                 o.opt("mono_below_hz", e.mono_below_hz.map(Value::Float));
                 o.str("invert", e.invert.as_str(), "none");
+                o.float("delay_ms", e.delay_ms, 0.0);
             }
             Effect::Analyzer(_) => {}
             Effect::Rack(e) => {
