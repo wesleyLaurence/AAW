@@ -213,7 +213,7 @@ impl Plan {
             Effect::Overdrive(_) => hash("overdrive"),
             Effect::Amp(a) => {
                 latency = amp::LATENCY;
-                hash(("amp", a.voicing, a.cabinet.resolved(a.voicing)))
+                hash(("amp", a.voicing, a.cabinet.resolved(a.voicing), a.clean_below_hz.map(f64::to_bits)))
             }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding.
@@ -556,6 +556,7 @@ impl Unit {
             Effect::Amp(a) => Device::Amp(Box::new(Amp::new(
                 a.voicing,
                 a.cabinet,
+                a.clean_below_hz,
                 knob("gain_db", a.gain_db),
                 [param("bass_db", a.bass_db), param("mid_db", a.mid_db), param("treble_db", a.treble_db)],
                 knob("output_db", a.output_db),

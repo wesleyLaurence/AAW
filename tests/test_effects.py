@@ -741,8 +741,8 @@ def test_overdrive_distorts_darkens_and_mixes(tmp_path):
 
 def test_amp_drives_its_voicing_through_a_cabinet_late_by_its_latency(tmp_path):
     """The gain bends the signal through the voicing's stages, the cabinet takes
-    the top off, the latency is made up for, the dry blend lines up, and a lane
-    moves the gain."""
+    the top off, the latency is made up for, a crossover keeps a bass's low end
+    clean where a blend cancels it, and a lane moves the gain."""
     x = tone(110, amp=0.25)
 
     def share_over(y, hz):
@@ -766,16 +766,30 @@ def test_amp_drives_its_voicing_through_a_cabinet_late_by_its_latency(tmp_path):
     open_, _ = run_chain(tmp_path / "open", [amp | {"cabinet": "none"}], x)
     assert share_over(crunch, 6000) < share_over(open_, 6000) / 10
     # A mix of 0 is the input, its latency made up for; at 50 the dry half lines up
-    # with the amp's, so the blend is the two halves summed.
+    # in time with the amp's, so the blend is the two halves summed.
     same, _ = run_chain(tmp_path / "same", [amp | {"mix_percent": 0}], x)
     assert np.array_equal(same, x.astype(np.float32))
     blend, _ = run_chain(tmp_path / "blend", [amp | {"mix_percent": 50}], x)
     assert np.allclose(blend, 0.5 * x + 0.5 * crunch, atol=1e-6)
+    # A bass's low E: blended at 50 through the 8x10, the amp's highpasses turn
+    # it round and the dry half cancels it; over a crossover at 100 Hz the dry
+    # signal plays it, clean at its level.
+    low = tone(41.2, seconds=2.0, amp=0.1)
+    bass = {"type": "amp", "voicing": "bass", "gain_db": 6}
+
+    def fundamental(y):
+        part = y[SR:, 0]
+        return np.abs(np.fft.rfft(part))[int(round(41.2 * len(part) / SR))]
+
+    blended, _ = run_chain(tmp_path / "low-blend", [bass | {"mix_percent": 50}], low)
+    split, _ = run_chain(tmp_path / "low-split", [bass | {"clean_below_hz": 100}], low)
+    assert 20 * np.log10(fundamental(blended) / fundamental(low)) < -6
+    assert abs(20 * np.log10(fundamental(split) / fundamental(low))) < 1
     # A lane on a clean amp's gain: clean in the first half, broken up in the second.
     lane = {0: {"gain_db": [(0, 0, "hold"), (1, 36)]}}
     moved, _ = run_chain(tmp_path / "moved", [amp | {"voicing": "clean", "gain_db": 0, "cabinet": "none"}], x, automation=lane)
     assert third(moved, SR // 8, 3 * SR // 8) < 0.03 < third(moved, 5 * SR // 8, 7 * SR // 8)
     # Past its ranges and choices it is refused.
-    for bad, field in [({"gain_db": 61}, "gain_db"), ({"voicing": "metal"}, "voicing"), ({"cabinet": "3x12"}, "cabinet"), ({"treble_db": 13}, "treble_db")]:
+    for bad, field in [({"gain_db": 61}, "gain_db"), ({"voicing": "metal"}, "voicing"), ({"cabinet": "3x12"}, "cabinet"), ({"treble_db": 13}, "treble_db"), ({"clean_below_hz": 501}, "clean_below_hz")]:
         with pytest.raises(ValueError, match=field):
             run_chain(tmp_path / f"bad-{field}", [amp | bad], x)

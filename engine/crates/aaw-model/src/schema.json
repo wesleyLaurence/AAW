@@ -3802,6 +3802,20 @@
           "title": "Cabinet",
           "type": "string"
         },
+        "clean_below_hz": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clean Below Hz"
+        },
         "output_db": {
           "default": 0,
           "maximum": 24,

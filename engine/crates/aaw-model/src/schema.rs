@@ -3046,8 +3046,9 @@ impl AmpCabinet {
 }
 
 /// An amp: the signal driven by `gain_db` through a voicing's gain stages,
-/// its bass, middle and treble, a speaker cabinet, trimmed by `output_db`
-/// and mixed under the dry signal.
+/// its bass, middle and treble, a speaker cabinet, trimmed by `output_db`,
+/// the dry signal under it below `clean_below_hz` when given, and mixed
+/// under the dry signal.
 #[derive(Clone, Debug)]
 pub struct Amp {
     pub id: Option<String>,
@@ -3057,6 +3058,7 @@ pub struct Amp {
     pub mid_db: f64,
     pub treble_db: f64,
     pub cabinet: AmpCabinet,
+    pub clean_below_hz: Option<f64>,
     pub output_db: f64,
     pub mix_percent: f64,
     pub bypass: bool,
@@ -3477,7 +3479,7 @@ impl Effect {
             "overdrive" => &["type", "id", "drive_db", "tone_hz", "output_db", "mix_percent", "bypass"],
             "amp" => &[
                 "type", "id", "voicing", "gain_db", "bass_db", "mid_db", "treble_db", "cabinet",
-                "output_db", "mix_percent", "bypass",
+                "clean_below_hz", "output_db", "mix_percent", "bypass",
             ],
             "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "bypass"],
             "analyzer" => &["type", "id", "bypass"],
@@ -3854,6 +3856,9 @@ impl Effect {
                         _ => AmpCabinet::Matched,
                     })
                 });
+                let clean_below_hz = f.opt(ctx, "clean_below_hz", None, |c, x| {
+                    v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "500")))
+                });
                 let output_db = float(ctx, "output_db", 0.0, Bounds::ge_le("-24", "24"));
                 let mix_percent = float(ctx, "mix_percent", 100.0, Bounds::ge_le("0", "100"));
                 let bypass = f.opt(ctx, "bypass", false, v::boolean);
@@ -3866,6 +3871,7 @@ impl Effect {
                         mid_db: mid_db?,
                         treble_db: treble_db?,
                         cabinet: cabinet?,
+                        clean_below_hz: clean_below_hz?,
                         output_db: output_db?,
                         mix_percent: mix_percent?,
                         bypass: bypass?,
@@ -4134,6 +4140,7 @@ impl Effect {
                 o.float("mid_db", e.mid_db, 0.0);
                 o.float("treble_db", e.treble_db, 0.0);
                 o.str("cabinet", e.cabinet.as_str(), "matched");
+                o.opt("clean_below_hz", e.clean_below_hz.map(Value::Float));
                 o.float("output_db", e.output_db, 0.0);
                 o.float("mix_percent", e.mix_percent, 100.0);
             }

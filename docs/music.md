@@ -200,8 +200,9 @@ then `vari_mu` on a vocal; `opto` for a vocal or bass that should sit steady;
 even control of dense material (`daw describe effects.compressor`). Have the
 person hear the change, as the color is part of the choice.
 A part recorded straight in (DI) wants an `amp`: a bass at `voicing: bass`
-with `mix_percent` near 50, so the clean DI keeps the low end under the amp's
-grit (the dry signal is delayed in line with it); a guitar at `clean`,
+with `clean_below_hz` near 100, so the clean DI keeps the low end, in phase,
+under the amp's grit (a `mix_percent` under 100 cancels the lowest notes
+instead); the same on an 808 keeps its sub clean; a guitar at `clean`,
 `crunch` or `lead`, its cabinet `matched` unless the part asks for another.
 It also roughens a synth bass or a lead. Driven, it comes out near full
 scale: set `output_db` for the level, and shape it with `bass_db`, `mid_db`

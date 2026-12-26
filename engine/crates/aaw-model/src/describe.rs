@@ -356,6 +356,7 @@ const AMP: &[Field] = &[
     number("mid_db", "Middle", -12.0, 12.0, 0.0, "dB"),
     number("treble_db", "Treble", -12.0, 12.0, 0.0, "dB"),
     choice("cabinet", "Cabinet", &crate::schema::AmpCabinet::NAMES, Initial::Text("matched")),
+    optional(structural(log(number("clean_below_hz", "Clean below", 20.0, 500.0, 0.0, "Hz"))), 100.0),
     number("output_db", "Output", -24.0, 24.0, 0.0, "dB"),
     number("mix_percent", "Mix", 0.0, 100.0, 100.0, "%"),
 ];

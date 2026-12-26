@@ -19,10 +19,18 @@
 //! and the cabinet are equalizer bands at the song's rate after that: the
 //! knobs as lanes through a state-variable filter, a bell or a shelf at 0
 //! dB passing the signal as it is.
+//!
+//! With `clean_below_hz`, a Linkwitz-Riley crossover of 24 dB per octave
+//! keeps the amp above it and the dry signal below, which sum flat. Mixed
+//! straight under the amp instead, the dry signal meets the low notes
+//! turned by the amp's and the cabinet's highpasses, and partly cancels
+//! them.
 
+use crate::biquad::Cascade;
 use crate::clipper::{kernels, HALF};
 use crate::envelope::{Knob, Param};
 use crate::svf::{Shape, Svf};
+use crate::utility::linkwitz_riley;
 use crate::{Clock, Frame};
 use aaw_model::{AmpCabinet, AmpVoicing, BandShape};
 use std::f64::consts::PI;
@@ -230,6 +238,9 @@ pub struct Amp {
     tone: Svf,
     /// The cabinet's gain, which brings its loudest frequency to 0 dB.
     box_gain: f64,
+    /// The crossover, when `clean_below_hz` is given: the highpass on the
+    /// amp, and the lowpass on the dry signal.
+    crossover: Option<(Cascade, Cascade)>,
     pub gain: Knob,
     pub output: Knob,
     pub mix: Knob,
@@ -244,6 +255,7 @@ impl Amp {
     pub fn new(
         voicing: AmpVoicing,
         cabinet_choice: AmpCabinet,
+        clean_below_hz: Option<f64>,
         gain: Knob,
         knobs: [Param; 3],
         output: Knob,
@@ -252,7 +264,7 @@ impl Amp {
         max_block: usize,
     ) -> Amp {
         let factor = voice(voicing).factor;
-        Amp::oversampled(voicing, cabinet_choice, gain, knobs, output, mix, rate, max_block, factor)
+        Amp::oversampled(voicing, cabinet_choice, clean_below_hz, gain, knobs, output, mix, rate, max_block, factor)
     }
 
     /// An amp whose stages run at `factor` times the song's rate.
@@ -260,6 +272,7 @@ impl Amp {
     fn oversampled(
         voicing: AmpVoicing,
         cabinet_choice: AmpCabinet,
+        clean_below_hz: Option<f64>,
         gain: Knob,
         knobs: [Param; 3],
         output: Knob,
@@ -315,6 +328,9 @@ impl Amp {
             sign,
             tone: Svf::new(Shape::Eq { bands }, params, rate),
             box_gain: amplitude(box_trim),
+            // Another frequency is another signature, so the filters never
+            // cross over from ones with other coefficients.
+            crossover: clean_below_hz.map(|hz| (Cascade::new(linkwitz_riley(hz, true, rate)), Cascade::new(linkwitz_riley(hz, false, rate)))),
             gain,
             output,
             mix,
@@ -389,8 +405,13 @@ impl Amp {
         self.tone.process(&mut self.wet[..n], clock);
         for i in 0..n {
             let (trim, mix) = (amplitude(outputs[i]) * self.box_gain, mixes[i] / 100.0);
-            let (dry, wet) = (x[i], self.wet[i]);
-            x[i] = [dry[0] * (1.0 - mix) + wet[0] * trim * mix, dry[1] * (1.0 - mix) + wet[1] * trim * mix];
+            let dry = x[i];
+            let mut wet = [self.wet[i][0] * trim, self.wet[i][1] * trim];
+            if let Some((highpass, lowpass)) = &mut self.crossover {
+                let (high, low) = (highpass.tick(wet), lowpass.tick(dry));
+                wet = [high[0] + low[0], high[1] + low[1]];
+            }
+            x[i] = [dry[0] * (1.0 - mix) + wet[0] * mix, dry[1] * (1.0 - mix) + wet[1] * mix];
         }
         self.values = values;
     }
@@ -409,6 +430,10 @@ impl Amp {
             new.lowpass.state = was.lowpass.state;
         }
         self.tone.take_over(&old.tone);
+        if let (Some((high, low)), Some((was_high, was_low))) = (&mut self.crossover, &old.crossover) {
+            high.take_over(was_high);
+            low.take_over(was_low);
+        }
         self.gain.take_over(&old.gain);
         self.output.take_over(&old.output);
         self.mix.take_over(&old.mix);
@@ -432,6 +457,7 @@ mod tests {
     struct Set {
         voicing: AmpVoicing,
         cabinet: AmpCabinet,
+        clean_below: Option<f64>,
         gain: f64,
         knobs: [f64; 3],
         output: f64,
@@ -439,12 +465,12 @@ mod tests {
     }
 
     fn set(voicing: AmpVoicing, cabinet: AmpCabinet, gain: f64) -> Set {
-        Set { voicing, cabinet, gain, knobs: [0.0; 3], output: 0.0, mix: 100.0 }
+        Set { voicing, cabinet, clean_below: None, gain, knobs: [0.0; 3], output: 0.0, mix: 100.0 }
     }
 
     fn amp_at(s: &Set, factor: usize) -> Amp {
         let knob = |v: f64| Knob::new(Param::fixed(v), 240);
-        Amp::oversampled(s.voicing, s.cabinet, knob(s.gain), s.knobs.map(Param::fixed), knob(s.output), knob(s.mix), RATE, 4096, factor)
+        Amp::oversampled(s.voicing, s.cabinet, s.clean_below, knob(s.gain), s.knobs.map(Param::fixed), knob(s.output), knob(s.mix), RATE, 4096, factor)
     }
 
     fn amp(s: &Set) -> Amp {
@@ -508,6 +534,39 @@ mod tests {
             }
         }
         10.0 * (rest / fundamental).log10()
+    }
+
+    #[test]
+    fn mixed_straight_low_notes_cancel_and_the_crossover_keeps_them_clean() {
+        // The gain at `hz` against the dry signal, in dB.
+        let at = |s: &Set, hz: f64, amplitude: f64| {
+            let x = sine(hz, amplitude, 96000);
+            db(level(&through(s, &x), hz) / level(&x, hz))
+        };
+        // A bass at half the amp: its 8x10's highpass and the amp's turn a
+        // low E far round, so the dry signal mixed under it cancels it.
+        let half = Set { mix: 50.0, ..set(Bass, AmpCabinet::Matched, 6.0) };
+        assert!(at(&half, 41.0, 0.1) < -6.0 && at(&half, 31.0, 0.1) < -10.0, "{} {}", at(&half, 41.0, 0.1), at(&half, 31.0, 0.1));
+        // Below a crossover at 100 Hz the dry signal plays instead, and the
+        // low notes come through clean at their level.
+        let split = Set { clean_below: Some(100.0), ..set(Bass, AmpCabinet::Matched, 6.0) };
+        for hz in [31.0, 41.0, 55.0] {
+            let g = at(&split, hz, 0.1);
+            assert!(g.abs() < 1.0, "{hz} {g}");
+        }
+        // Driven, the amp's harmonics of a low E are over it.
+        let y = through(&Set { gain: 24.0, ..split }, &sine(41.0, 0.1, 96000));
+        assert!(level(&y, 123.0) > 0.01 * level(&y, 41.0), "{}", level(&y, 123.0));
+        // With the amp as quiet as the dry signal, the halves sum flat across it.
+        let quiet = Set { clean_below: Some(100.0), ..set(Bass, Open, 0.0) };
+        for hz in [50.0, 70.0, 100.0, 140.0, 200.0] {
+            let g = at(&quiet, hz, 0.01);
+            assert!(g.abs() < 1.0, "{hz} {g}");
+        }
+        // A mix of 0 is still the input, late by the latency.
+        let x = sine(41.0, 0.3, 3000);
+        let y = through(&Set { mix: 0.0, ..split }, &x);
+        assert_eq!(&y[LATENCY..], &x[..x.len() - LATENCY]);
     }
 
     #[test]

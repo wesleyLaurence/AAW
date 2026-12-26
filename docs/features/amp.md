@@ -8,7 +8,7 @@ trimmed and mixed under the dry signal.
 tracks:
 - id: bass
   effects:
-  - {type: amp, voicing: bass, gain_db: 18, output_db: -8, mix_percent: 50}
+  - {type: amp, voicing: bass, gain_db: 18, clean_below_hz: 100, output_db: -8}
 - id: lead
   effects:
   - {type: amp, voicing: lead, gain_db: 12, mid_db: 3, cabinet: 2x12, output_db: -10}
@@ -31,6 +31,7 @@ response of a speaker, which is most of what makes an amp sound like one.
 | `mid_db` | −12…12 | 0 | A bell at the voicing's middle: 500, 700, 650 or 600 Hz |
 | `treble_db` | −12…12 | 0 | A high shelf at 2.5 kHz, 2 kHz for `bass` |
 | `cabinet` | `matched`, `none`, `1x12`, `2x12`, `4x12`, `8x10` | `matched` | The speaker it plays through |
+| `clean_below_hz` | 20…500, or none | none | The dry signal below it and the amp above, through a crossover |
 | `output_db` | −24…24 | 0 | The trim after the cabinet |
 | `mix_percent` | 0…100 | 100 | How much of the amp is heard under the dry signal |
 
@@ -87,12 +88,29 @@ response of a speaker, which is most of what makes an amp sound like one.
   and 1234 and 4321 Hz through `lead`. At the song's rate a 2777 Hz note
   through `crunch` folds back louder than −25 dB.
 - **It is 16 frames late,** at any rate and any factor, and the renderer
-  makes up for it as for a clipper's. The dry signal `mix_percent` blends in
-  is delayed with it, so at 50 a DI bass and its amp line up. At 0 the output
-  is the input bit for bit, its latency made up for.
+  makes up for it as for a clipper's. The dry signal is delayed with it. At
+  `mix_percent` 0 the output is the input bit for bit, its latency made up
+  for.
+- **`clean_below_hz` keeps a clean low end.** A Linkwitz-Riley crossover of
+  24 dB per octave, the utility's, passes the dry signal below it and the
+  amp above, after `output_db`, and the two halves sum flat: with the amp as
+  loud as the dry signal, within a dB from 50 to 200 Hz across a crossover at
+  100. Driven, a bass's low E at 41 Hz comes through within a dB of its
+  level, its harmonics from the amp over it. This is how a DI bass and its
+  amp are blended, and an 808's sub kept clean under grit. It changes the
+  device's structure and is not a lane.
+- **A `mix_percent` under 100 does not keep the low end.** The amp's
+  highpasses and the cabinet's turn the lowest notes round, so the dry signal
+  mixed straight under them partly cancels them. At 50 through the `8x10`,
+  41 Hz comes out 8 dB under the dry signal and 31 Hz 15 dB under, though
+  each path alone is level. With no cabinet the blend holds. The review of the
+  pull request found it. On a copy of the person's song BLITZ, its 808 through
+  `voicing: bass` at 18 dB gain and `output_db` −6: blended at 50, the sub
+  under 60 Hz lost 9.3 dB, about 3 more than the levels account for; over a
+  crossover at 100 Hz it kept all but 0.4 dB, and 1 to 4 kHz rose 6 to 13 dB.
 - **Lanes:** `gain_db`, `bass_db`, `mid_db`, `treble_db`, `output_db` and
-  `mix_percent`. A change to `voicing` or `cabinet` changes the device's
-  structure: an edit while playing fades to the new amp.
+  `mix_percent`. A change to `voicing`, `cabinet` or `clean_below_hz` changes
+  the device's structure: an edit while playing fades to the new amp.
 - **The cost.** On this Mac, ten seconds at 48 kHz take 0.18 s through
   `crunch` and 0.46 s through `lead`.
 - **The agent** adds one with `daw effect add SONG TRACK --type amp` and
@@ -125,6 +143,12 @@ response of a speaker, which is most of what makes an amp sound like one.
   `lead`'s three stages folded back 37 dB under it; at eight, 59. The others
   stay at four, where they fold back about 50 dB or more under notes up to
   7 kHz.
+- **A crossover for the clean low end, not a phase-matched blend.** A dry
+  signal mixed under the amp cancels where the amp's highpasses turn the
+  phase, which is a real amp's problem too. An allpass on the dry signal could
+  match their phase, but then a mix of 0 would no longer be the input. A
+  crossover is how bass and 808 chains keep the low end clean, and its halves
+  sum flat by design. Its filters are the utility's `mono_below_hz`.
 - **The kernels are the clipper's.** `clipper::kernels` builds the
   interpolation and decimation kernels for both, so they have one design.
   The clipper's own output is unchanged.

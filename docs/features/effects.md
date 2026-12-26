@@ -71,7 +71,7 @@ render with and without it and use `daw compare`.
 | `flanger` | the LFO, `delay_ms` 0.1–10 (1), `depth_ms` 0–10 (4), `feedback_percent` ±95 (50), `mix_percent` (50) |
 | `saturation` | `mode` soft/hard/tube, `drive_db` 0–36, `output_db` ±24, `mix_percent` |
 | `overdrive` | `drive_db` 0–60 (24 unless given), `tone_hz` 200–20000 (6000 unless given), `output_db` ±24, `mix_percent` ([overdrive.md](overdrive.md)) |
-| `amp` | `voicing` clean/crunch/lead/bass, `gain_db` 0–60 (12 unless given), `bass_db`, `mid_db`, `treble_db` ±12, `cabinet` matched/none/1x12/2x12/4x12/8x10, `output_db` ±24, `mix_percent` ([amp.md](amp.md)) |
+| `amp` | `voicing` clean/crunch/lead/bass, `gain_db` 0–60 (12 unless given), `bass_db`, `mid_db`, `treble_db` ±12, `cabinet` matched/none/1x12/2x12/4x12/8x10, `clean_below_hz` 20–500, `output_db` ±24, `mix_percent` ([amp.md](amp.md)) |
 | `utility` | `gain_db` −96…24, `pan` ±1, `width_percent` 0–400, `mono`, `mono_below_hz` 20–1000 or left out, `invert` none/left/right/both ([utility.md](utility.md)) |
 | `analyzer` | No fields: changes nothing, and the app shows the sound through it ([analyzer.md](analyzer.md)); not inside a Synth patch |
 
@@ -208,7 +208,10 @@ render with and without it and use `daw compare`.
   asymmetric valve's curve, four times oversampled and eight for `lead`;
   then `bass_db`, `mid_db` and `treble_db`, bands after the stages; then a
   cabinet's response from filters, trimmed so it turns nothing up; then
-  `output_db` and `mix_percent`, the dry signal delayed with the amp. 16
+  `output_db`; then, with `clean_below_hz`, the dry signal below it and the
+  amp above through a Linkwitz-Riley crossover, the way to keep a DI bass's or
+  an 808's low end clean; then `mix_percent`, the dry signal delayed with the
+  amp. A mix under 100 partly cancels the lowest notes through a cabinet. 16
   frames late, made up for. See [amp.md](amp.md).
 - **utility**: the channel moves that need no other device, added October 7,
   2026, in this order: `invert` flips the polarity of the left, the right or
