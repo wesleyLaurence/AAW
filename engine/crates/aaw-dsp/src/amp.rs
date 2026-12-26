@@ -21,10 +21,10 @@
 //! dB passing the signal as it is.
 //!
 //! With `clean_below_hz`, a Linkwitz-Riley crossover of 24 dB per octave
-//! keeps the amp above it and the dry signal below, which sum flat. Mixed
-//! straight under the amp instead, the dry signal meets the low notes
-//! turned by the amp's and the cabinet's highpasses, and partly cancels
-//! them.
+//! keeps the amp above it and the dry signal below, which sum flat; the mix
+//! blends above the crossover only. Mixed straight under the amp instead,
+//! the dry signal meets the low notes turned by the amp's and the cabinet's
+//! highpasses, and partly cancels them.
 
 use crate::biquad::Cascade;
 use crate::clipper::{kernels, HALF};
@@ -405,13 +405,18 @@ impl Amp {
         self.tone.process(&mut self.wet[..n], clock);
         for i in 0..n {
             let (trim, mix) = (amplitude(outputs[i]) * self.box_gain, mixes[i] / 100.0);
-            let dry = x[i];
-            let mut wet = [self.wet[i][0] * trim, self.wet[i][1] * trim];
-            if let Some((highpass, lowpass)) = &mut self.crossover {
-                let (high, low) = (highpass.tick(wet), lowpass.tick(dry));
-                wet = [high[0] + low[0], high[1] + low[1]];
-            }
-            x[i] = [dry[0] * (1.0 - mix) + wet[0] * mix, dry[1] * (1.0 - mix) + wet[1] * mix];
+            let (dry, wet) = (x[i], [self.wet[i][0] * trim, self.wet[i][1] * trim]);
+            let blend = [dry[0] * (1.0 - mix) + wet[0] * mix, dry[1] * (1.0 - mix) + wet[1] * mix];
+            x[i] = match &mut self.crossover {
+                // The blend above the crossover and the dry signal below it:
+                // the dry signal mixed in whole would meet the crossover's
+                // sum half a turn round at its frequency and cancel there.
+                Some((highpass, lowpass)) => {
+                    let (high, low) = (highpass.tick(blend), lowpass.tick(dry));
+                    [high[0] + low[0], high[1] + low[1]]
+                }
+                None => blend,
+            };
         }
         self.values = values;
     }
@@ -557,16 +562,22 @@ mod tests {
         // Driven, the amp's harmonics of a low E are over it.
         let y = through(&Set { gain: 24.0, ..split }, &sine(41.0, 0.1, 96000));
         assert!(level(&y, 123.0) > 0.01 * level(&y, 41.0), "{}", level(&y, 123.0));
-        // With the amp as quiet as the dry signal, the halves sum flat across it.
-        let quiet = Set { clean_below: Some(100.0), ..set(Bass, Open, 0.0) };
-        for hz in [50.0, 70.0, 100.0, 140.0, 200.0] {
-            let g = at(&quiet, hz, 0.01);
-            assert!(g.abs() < 1.0, "{hz} {g}");
+        // With the amp as quiet as the dry signal, the halves sum flat across
+        // it, and so they do with the amp mixed at half or not at all: the
+        // mix blends above the crossover only.
+        for mix in [100.0, 50.0, 0.0] {
+            let quiet = Set { clean_below: Some(100.0), mix, ..set(Bass, Open, 0.0) };
+            for hz in [50.0, 70.0, 100.0, 140.0, 200.0] {
+                let g = at(&quiet, hz, 0.01);
+                assert!(g.abs() < 1.0, "{mix} {hz} {g}");
+            }
         }
-        // A mix of 0 is still the input, late by the latency.
-        let x = sine(41.0, 0.3, 3000);
-        let y = through(&Set { mix: 0.0, ..split }, &x);
-        assert_eq!(&y[LATENCY..], &x[..x.len() - LATENCY]);
+        // At a mix of 0 it is the input through the crossover: at its level
+        // at every frequency, the low end turned round.
+        for hz in [41.0, 100.0, 1000.0] {
+            let g = at(&Set { mix: 0.0, ..split }, hz, 0.3);
+            assert!(g.abs() < 0.01, "{hz} {g}");
+        }
     }
 
     #[test]

@@ -88,18 +88,23 @@ response of a speaker, which is most of what makes an amp sound like one.
   and 1234 and 4321 Hz through `lead`. At the song's rate a 2777 Hz note
   through `crunch` folds back louder than −25 dB.
 - **It is 16 frames late,** at any rate and any factor, and the renderer
-  makes up for it as for a clipper's. The dry signal is delayed with it. At
-  `mix_percent` 0 the output is the input bit for bit, its latency made up
-  for.
+  makes up for it as for a clipper's. The dry signal is delayed with it.
+  Without `clean_below_hz`, at `mix_percent` 0 the output is the input bit
+  for bit, its latency made up for.
 - **`clean_below_hz` keeps a clean low end.** A Linkwitz-Riley crossover of
   24 dB per octave, the utility's, passes the dry signal below it and the
   amp above, after `output_db`, and the two halves sum flat: with the amp as
   loud as the dry signal, within a dB from 50 to 200 Hz across a crossover at
   100. Driven, a bass's low E at 41 Hz comes through within a dB of its
   level, its harmonics from the amp over it. This is how a DI bass and its
-  amp are blended, and an 808's sub kept clean under grit. It changes the
-  device's structure and is not a lane.
-- **A `mix_percent` under 100 does not keep the low end.** The amp's
+  amp are blended, and an 808's sub kept clean under grit. `mix_percent`
+  then blends above the crossover only, so a mix of 50 sums flat too; at 0
+  the output is the input through the crossover, at its level at every
+  frequency but with its low end's phase turned, not bit for bit. Mixing the
+  whole dry signal under the crossover's sum instead cancelled it at the
+  crossover, where the sum is half a turn round; the second review found it.
+  It changes the device's structure and is not a lane.
+- **Without a crossover, a `mix_percent` under 100 does not keep the low end.** The amp's
   highpasses and the cabinet's turn the lowest notes round, so the dry signal
   mixed straight under them partly cancels them. At 50 through the `8x10`,
   41 Hz comes out 8 dB under the dry signal and 31 Hz 15 dB under, though
@@ -146,9 +151,10 @@ response of a speaker, which is most of what makes an amp sound like one.
 - **A crossover for the clean low end, not a phase-matched blend.** A dry
   signal mixed under the amp cancels where the amp's highpasses turn the
   phase, which is a real amp's problem too. An allpass on the dry signal could
-  match their phase, but then a mix of 0 would no longer be the input. A
-  crossover is how bass and 808 chains keep the low end clean, and its halves
-  sum flat by design. Its filters are the utility's `mono_below_hz`.
+  only approximate a highpass's phase, and would turn every amp's dry signal,
+  whether it asked for it or not. A crossover changes only the amps given
+  one, is how bass and 808 chains keep the low end clean, and its halves sum
+  flat by design. Its filters are the utility's `mono_below_hz`.
 - **The kernels are the clipper's.** `clipper::kernels` builds the
   interpolation and decimation kernels for both, so they have one design.
   The clipper's own output is unchanged.

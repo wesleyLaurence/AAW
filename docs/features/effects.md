@@ -211,8 +211,9 @@ render with and without it and use `daw compare`.
   `output_db`; then, with `clean_below_hz`, the dry signal below it and the
   amp above through a Linkwitz-Riley crossover, the way to keep a DI bass's or
   an 808's low end clean; then `mix_percent`, the dry signal delayed with the
-  amp. A mix under 100 partly cancels the lowest notes through a cabinet. 16
-  frames late, made up for. See [amp.md](amp.md).
+  amp, blended above the crossover only when there is one. Without one, a mix
+  under 100 partly cancels the lowest notes through a cabinet. 16 frames
+  late, made up for. See [amp.md](amp.md).
 - **utility**: the channel moves that need no other device, added October 7,
   2026, in this order: `invert` flips the polarity of the left, the right or
   both channels; `mono` sums the channels to their average; `mono_below_hz`
@@ -230,7 +231,8 @@ render with and without it and use `daw compare`.
 - **mix_percent**: delay, reverb, chorus, phaser, flanger, saturation, overdrive and amp output
   `input × (1 − mix) + wet × mix`. The default is 100, fully wet, which is what a return
   needs, and 50 for the chorus, the phaser and the flanger. When using a delay or reverb as a track insert,
-  set it lower. `mix_percent: 0` passes the input through bit-identical.
+  set it lower. `mix_percent: 0` passes the input through bit-identical, but
+  for an amp with `clean_below_hz`, whose mix is above its crossover.
 
 Parameters are static unless an automation lane moves them; see
 [automation.md](automation.md) for which ones can be automated.
