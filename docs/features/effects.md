@@ -209,7 +209,8 @@ render with and without it and use `daw compare`.
   then `bass_db`, `mid_db` and `treble_db`, bands after the stages; then a
   cabinet's response from filters, trimmed so it turns nothing up; then
   `output_db`; then, with `clean_below_hz`, the dry signal below it and the
-  amp above through a Linkwitz-Riley crossover, the way to keep a DI bass's or
+  amp above through a Linkwitz-Riley crossover, the dry signal turned as the
+  amp turns its low end so the halves sum flat, the way to keep a DI bass's or
   an 808's low end clean; then `mix_percent`, the dry signal delayed with the
   amp, blended above the crossover only when there is one. Without one, a mix
   under 100 partly cancels the lowest notes through a cabinet. 16 frames

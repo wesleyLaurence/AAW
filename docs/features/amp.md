@@ -93,9 +93,16 @@ response of a speaker, which is most of what makes an amp sound like one.
   for bit, its latency made up for.
 - **`clean_below_hz` keeps a clean low end.** A Linkwitz-Riley crossover of
   24 dB per octave, the utility's, passes the dry signal below it and the
-  amp above, after `output_db`, and the two halves sum flat: with the amp as
-  loud as the dry signal, within a dB from 50 to 200 Hz across a crossover at
-  100. Driven, a bass's low E at 41 Hz comes through within a dB of its
+  amp above, after `output_db`. The amp's highpasses turn its low end round
+  near the crossover, a guitar voicing's by half a turn and more, so the dry
+  signal is turned as far first: through a polarity and up to two
+  first-order allpasses, fitted when the amp is made to the phase of the
+  amp's own filters over two octaves either side of the crossover. The two
+  halves then sum flat: for every voicing through `matched`, `none`, `1x12`
+  and `4x12`, with crossovers at 60, 100 and 200 Hz, a quiet tone comes out
+  between the two halves' levels, within a dB, an octave either side. The
+  fit takes the tone knobs as they are at the start of the song; a lane on
+  `bass_db` moves the amp's phase near the crossover a little. Driven, a bass's low E at 41 Hz comes through within a dB of its
   level, its harmonics from the amp over it. This is how a DI bass and its
   amp are blended, and an 808's sub kept clean under grit. `mix_percent`
   then blends above the crossover only, so a mix of 50 sums flat too; at 0
@@ -103,6 +110,9 @@ response of a speaker, which is most of what makes an amp sound like one.
   frequency but with its low end's phase turned, not bit for bit. Mixing the
   whole dry signal under the crossover's sum instead cancelled it at the
   crossover, where the sum is half a turn round; the second review found it.
+  The third found that without the dry signal turned, the halves met out of
+  phase through the guitar voicings and cabinets: a crossover at 100 Hz
+  through `crunch` and its 4x12 dipped 14 dB.
   It changes the device's structure and is not a lane.
 - **Without a crossover, a `mix_percent` under 100 does not keep the low end.** The amp's
   highpasses and the cabinet's turn the lowest notes round, so the dry signal
@@ -112,7 +122,7 @@ response of a speaker, which is most of what makes an amp sound like one.
   pull request found it. On a copy of the person's song BLITZ, its 808 through
   `voicing: bass` at 18 dB gain and `output_db` −6: blended at 50, the sub
   under 60 Hz lost 9.3 dB, about 3 more than the levels account for; over a
-  crossover at 100 Hz it kept all but 0.4 dB, and 1 to 4 kHz rose 6 to 13 dB.
+  crossover at 100 Hz it kept all but 0.1 dB, and 1 to 4 kHz rose 6 to 13 dB.
 - **Lanes:** `gain_db`, `bass_db`, `mid_db`, `treble_db`, `output_db` and
   `mix_percent`. A change to `voicing`, `cabinet` or `clean_below_hz` changes
   the device's structure: an edit while playing fades to the new amp.
@@ -150,11 +160,12 @@ response of a speaker, which is most of what makes an amp sound like one.
   7 kHz.
 - **A crossover for the clean low end, not a phase-matched blend.** A dry
   signal mixed under the amp cancels where the amp's highpasses turn the
-  phase, which is a real amp's problem too. An allpass on the dry signal could
-  only approximate a highpass's phase, and would turn every amp's dry signal,
-  whether it asked for it or not. A crossover changes only the amps given
-  one, is how bass and 808 chains keep the low end clean, and its halves sum
-  flat by design. Its filters are the utility's `mono_below_hz`.
+  phase, which is a real amp's problem too. A crossover is how bass and 808
+  chains keep the low end clean, and it changes only the amps given one.
+  There, the dry signal is turned to meet the amp only over the octaves the
+  two halves share, which a fitted allpass does closely; turning it to meet
+  the amp at every frequency, for a plain blend, cannot be done with an
+  allpass. Its filters are the utility's `mono_below_hz`.
 - **The kernels are the clipper's.** `clipper::kernels` builds the
   interpolation and decimation kernels for both, so they have one design.
   The clipper's own output is unchanged.

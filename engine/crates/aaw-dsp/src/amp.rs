@@ -21,10 +21,13 @@
 //! dB passing the signal as it is.
 //!
 //! With `clean_below_hz`, a Linkwitz-Riley crossover of 24 dB per octave
-//! keeps the amp above it and the dry signal below, which sum flat; the mix
-//! blends above the crossover only. Mixed straight under the amp instead,
-//! the dry signal meets the low notes turned by the amp's and the cabinet's
-//! highpasses, and partly cancels them.
+//! keeps the amp above it and the dry signal below; the mix blends above the
+//! crossover only. The amp's highpasses turn its low end round, so the dry
+//! signal is first turned as far near the crossover, through up to two
+//! first-order allpasses and a polarity fitted to the amp's own filters when
+//! it is made, and the halves sum flat. Mixed straight under the amp
+//! instead, the dry signal meets the low notes turned round and partly
+//! cancels them.
 
 use crate::biquad::Cascade;
 use crate::clipper::{kernels, HALF};
@@ -33,6 +36,7 @@ use crate::svf::{Shape, Svf};
 use crate::utility::linkwitz_riley;
 use crate::{Clock, Frame};
 use aaw_model::{AmpCabinet, AmpVoicing, BandShape};
+use realfft::num_complex::Complex64;
 use std::f64::consts::PI;
 
 
@@ -186,6 +190,76 @@ impl Pole {
     }
 }
 
+/// A first-order allpass per channel, `(c + z⁻¹) / (1 + c z⁻¹)`.
+#[derive(Clone, Copy, Debug)]
+struct Allpass {
+    c: f64,
+    x1: [f64; 2],
+    y1: [f64; 2],
+}
+
+impl Allpass {
+    /// The allpass whose phase is a quarter turn back at `hz`.
+    fn at(hz: f64, rate: f64) -> Allpass {
+        let t = (PI * hz / rate).tan();
+        Allpass { c: (t - 1.0) / (t + 1.0), x1: [0.0; 2], y1: [0.0; 2] }
+    }
+
+    fn response(&self, w: f64) -> Complex64 {
+        let z1 = Complex64::from_polar(1.0, -w);
+        (self.c + z1) / (1.0 + z1 * self.c)
+    }
+
+    #[inline]
+    fn tick(&mut self, ch: usize, x: f64) -> f64 {
+        let y = self.c * x + self.x1[ch] - self.c * self.y1[ch];
+        self.x1[ch] = x;
+        self.y1[ch] = y;
+        y
+    }
+}
+
+/// What turns the dry signal as the amp turns its low end near a crossover
+/// at `hz`: a polarity and up to two first-order allpasses, those of 96
+/// corners from 5 Hz up that come nearest the amp's phase `turn(f)` over two
+/// octaves either side, each frequency counted by how much both halves of the
+/// crossover play it.
+fn aligned(hz: f64, rate: f64, mut turn: impl FnMut(f64) -> Complex64) -> (f64, Vec<Allpass>) {
+    let points: Vec<(f64, f64, Complex64)> = (-16..=16)
+        .map(|k| {
+            let f = hz * 2f64.powf(k as f64 / 8.0);
+            let r = (f / hz).powi(4);
+            let u = turn(f);
+            (r / ((1.0 + r) * (1.0 + r)), 2.0 * PI * f / rate, u / u.norm())
+        })
+        .collect();
+    let top = 0.45 * rate;
+    let corners: Vec<Allpass> = (0..96).map(|i| Allpass::at(5.0 * (top / 5.0).powf(i as f64 / 95.0), rate)).collect();
+    let responses: Vec<Vec<Complex64>> = corners.iter().map(|a| points.iter().map(|p| a.response(p.1)).collect()).collect();
+    let one = vec![Complex64::new(1.0, 0.0); points.len()];
+    let error = |sign: f64, r: &dyn Fn(usize) -> Complex64| -> f64 { points.iter().enumerate().map(|(k, p)| p.0 * (p.2 - r(k) * sign).norm_sqr()).sum() };
+    let mut best = (f64::INFINITY, 1.0, Vec::new());
+    for sign in [1.0, -1.0] {
+        let e = error(sign, &|k| one[k]);
+        if e < best.0 {
+            best = (e, sign, Vec::new());
+        }
+        for i in 0..corners.len() {
+            let e = error(sign, &|k| responses[i][k]);
+            if e < best.0 {
+                best = (e, sign, vec![i]);
+            }
+            for j in i..corners.len() {
+                let e = error(sign, &|k| responses[i][k] * responses[j][k]);
+                if e < best.0 {
+                    best = (e, sign, vec![i, j]);
+                }
+            }
+        }
+    }
+    (best.1, best.2.iter().map(|i| corners[*i]).collect())
+}
+
 /// A gain stage as it runs: its gain, its curve's offset and the curve's
 /// value there, and its two filters.
 #[derive(Clone, Debug)]
@@ -239,8 +313,11 @@ pub struct Amp {
     /// The cabinet's gain, which brings its loudest frequency to 0 dB.
     box_gain: f64,
     /// The crossover, when `clean_below_hz` is given: the highpass on the
-    /// amp, and the lowpass on the dry signal.
+    /// blend, and the lowpass on the dry signal.
     crossover: Option<(Cascade, Cascade)>,
+    /// The polarity and the allpasses that turn the dry signal as the amp
+    /// turns its low end, with a crossover.
+    align: (f64, Vec<Allpass>),
     pub gain: Knob,
     pub output: Knob,
     pub mix: Knob,
@@ -315,7 +392,7 @@ impl Amp {
             params.extend([Param::fixed(hz), Param::fixed(db), Param::fixed(q)]);
         }
         let (up, down) = kernels(factor);
-        Amp {
+        let mut amp = Amp {
             factor,
             up,
             down,
@@ -331,12 +408,28 @@ impl Amp {
             // Another frequency is another signature, so the filters never
             // cross over from ones with other coefficients.
             crossover: clean_below_hz.map(|hz| (Cascade::new(linkwitz_riley(hz, true, rate)), Cascade::new(linkwitz_riley(hz, false, rate)))),
+            align: (1.0, Vec::new()),
             gain,
             output,
             mix,
             values: [0; 3].map(|_| vec![0.0; max_block]),
             wet: vec![[0.0; 2]; max_block],
+        };
+        if let Some(hz) = clean_below_hz {
+            let over_rate = rate * factor as f64;
+            let mut tone = amp.tone.clone();
+            let (before, stages) = (amp.before, amp.stages.clone());
+            amp.align = aligned(hz, rate, |f| {
+                // The amp's filters as a quiet signal meets them: the stages
+                // are straight lines there, and their turns cancel.
+                let z1 = Complex64::from_polar(1.0, -2.0 * PI * f / over_rate);
+                let highpass = |p: &Pole| (1.0 - z1) * p.a / (1.0 - z1 * p.a);
+                let lowpass = |p: &Pole| Complex64::new(1.0 - p.a, 0.0) / (1.0 - z1 * p.a);
+                let filters = stages.iter().fold(highpass(&before), |h, s| h * highpass(&s.highpass) * lowpass(&s.lowpass));
+                filters * tone.response(f)
+            });
         }
+        amp
     }
 
     /// Takes a driven frame in and gives the frame `LATENCY` before it
@@ -405,7 +498,13 @@ impl Amp {
         self.tone.process(&mut self.wet[..n], clock);
         for i in 0..n {
             let (trim, mix) = (amplitude(outputs[i]) * self.box_gain, mixes[i] / 100.0);
-            let (dry, wet) = (x[i], [self.wet[i][0] * trim, self.wet[i][1] * trim]);
+            let (mut dry, wet) = (x[i], [self.wet[i][0] * trim, self.wet[i][1] * trim]);
+            if self.crossover.is_some() {
+                let (sign, passes) = &mut self.align;
+                for (c, d) in dry.iter_mut().enumerate() {
+                    *d = passes.iter_mut().fold(*d * *sign, |v, a| a.tick(c, v));
+                }
+            }
             let blend = [dry[0] * (1.0 - mix) + wet[0] * mix, dry[1] * (1.0 - mix) + wet[1] * mix];
             x[i] = match &mut self.crossover {
                 // The blend above the crossover and the dry signal below it:
@@ -438,6 +537,11 @@ impl Amp {
         if let (Some((high, low)), Some((was_high, was_low))) = (&mut self.crossover, &old.crossover) {
             high.take_over(was_high);
             low.take_over(was_low);
+        }
+        if self.align.1.len() == old.align.1.len() {
+            for (new, was) in self.align.1.iter_mut().zip(&old.align.1) {
+                (new.x1, new.y1) = (was.x1, was.y1);
+            }
         }
         self.gain.take_over(&old.gain);
         self.output.take_over(&old.output);
@@ -577,6 +681,30 @@ mod tests {
         for hz in [41.0, 100.0, 1000.0] {
             let g = at(&Set { mix: 0.0, ..split }, hz, 0.3);
             assert!(g.abs() < 0.01, "{hz} {g}");
+        }
+    }
+
+    #[test]
+    fn the_crossover_sums_flat_through_every_voicing_and_cabinet() {
+        // The gain at `hz` of a quiet tone against the dry signal, in dB.
+        let at = |s: &Set, hz: f64| {
+            let x = sine(hz, 0.001, 60000);
+            db(level(&through(s, &x), hz) / level(&x, hz))
+        };
+        // The amp's highpasses turn its low end round near the crossover, a
+        // guitar voicing's by up to half a turn and more; turned as far, the
+        // dry half meets it in phase: the sum lies between the two halves'
+        // levels, a dB either way, an octave either side of the crossover.
+        for v in [Clean, Crunch, Lead, Bass] {
+            for c in [AmpCabinet::Matched, Open, OneByTwelve, FourByTwelve] {
+                for fc in [60.0, 100.0, 200.0] {
+                    for hz in [fc / 2.0, fc / 2f64.sqrt(), fc, fc * 2f64.sqrt(), fc * 2.0] {
+                        let sum = at(&Set { clean_below: Some(fc), ..set(v, c, 0.0) }, hz);
+                        let wet = at(&set(v, c, 0.0), hz);
+                        assert!(sum > wet.min(0.0) - 1.0 && sum < wet.max(0.0) + 1.0, "{v:?} {c:?} {fc} {hz}: {sum} {wet}");
+                    }
+                }
+            }
         }
     }
 

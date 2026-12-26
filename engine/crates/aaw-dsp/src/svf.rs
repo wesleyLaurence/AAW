@@ -247,6 +247,20 @@ impl Svf {
         }
     }
 
+    /// The response at `hz` with each parameter at its value at frame 0, as
+    /// the sections run it. Called before processing: it leaves them to be
+    /// tuned on the first block.
+    pub fn response(&mut self, hz: f64) -> realfft::num_complex::Complex64 {
+        use realfft::num_complex::Complex64;
+        self.tune(0);
+        let z1 = Complex64::from_polar(1.0, -2.0 * PI * hz / self.rate);
+        let z2 = z1 * z1;
+        self.pending.iter().fold(Complex64::new(1.0, 0.0), |h, t| {
+            let ([b0, b1, b2, a1, a2], _, _) = biquad(t);
+            h * (b0 + z1 * b1 + z2 * b2) / (1.0 + z1 * a1 + z2 * a2)
+        })
+    }
+
     /// Continues from `old`'s state, when it has the same sections.
     pub fn take_over(&mut self, old: &Svf) {
         if old.sections.len() == self.sections.len() {
