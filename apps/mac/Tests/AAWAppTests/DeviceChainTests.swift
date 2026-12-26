@@ -130,14 +130,14 @@ final class DeviceChainTests: XCTestCase {
     func testAnEffectsFieldsBreakIntoTwoColumnsWhenTheShortestPanelCannotHoldThem() {
         // Seven rows fit the shortest panel: a reverb's eight, an amp's or a
         // flanger's nine and a phaser's ten go in two.
-        XCTAssertNil(DeviceView.split(7))
-        XCTAssertEqual(DeviceView.split(8), 4)
-        XCTAssertEqual(DeviceView.split(9), 5)
-        XCTAssertEqual(DeviceView.split(10), 5)
+        XCTAssertNil(FieldColumns.split(7))
+        XCTAssertEqual(FieldColumns.split(8), 4)
+        XCTAssertEqual(FieldColumns.split(9), 5)
+        XCTAssertEqual(FieldColumns.split(10), 5)
         for count in 0...14 {
-            let first = DeviceView.split(count) ?? count
-            XCTAssertLessThanOrEqual(first, DeviceView.rowsThatFit, "\(count)")
-            XCTAssertLessThanOrEqual(count - first, DeviceView.rowsThatFit, "\(count)")
+            let first = FieldColumns.split(count) ?? count
+            XCTAssertLessThanOrEqual(first, FieldColumns.rowsThatFit, "\(count)")
+            XCTAssertLessThanOrEqual(count - first, FieldColumns.rowsThatFit, "\(count)")
         }
     }
 }

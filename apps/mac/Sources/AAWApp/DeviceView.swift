@@ -875,27 +875,16 @@ private struct DevicePanel: View {
         case "compressor": 420 + Self.width - 12
         case "gate": 2 * (Self.width - 12) + 50
         case _ where DynamicsLayout.metered.contains(effect.kind): Self.width + 50
-        case _ where Self.split(effect.fields.count) != nil: 2 * (Self.width - 12) + 12
+        case _ where FieldColumns.split(effect.fields.count) != nil: 2 * (Self.width - 12) + 12
         default: Self.width
         }
-    }
-
-    /// The rows the shortest panel holds under its header: 7 rows of 19
-    /// points 3 apart, with the padding, fit its 198 points under a header of
-    /// 24, and 8 do not.
-    static let rowsThatFit = 7
-
-    /// Where `count` fields break into a second column, or nil when one
-    /// holds them: half, the first column the longer.
-    static func split(_ count: Int) -> Int? {
-        count > rowsThatFit ? (count + 1) / 2 : nil
     }
 
     /// The effect's fields a row each, with the marks that automate them; in
     /// two columns when more than the shortest panel holds, as a phaser's,
     /// a flanger's, an amp's or a reverb's are.
     @ViewBuilder private var fields: some View {
-        if let split = Self.split(effect.fields.count) {
+        if let split = FieldColumns.split(effect.fields.count) {
             columns(at: split)
         } else {
             rows(effect.fields)
@@ -935,15 +924,30 @@ private struct DevicePanel: View {
         columns(at: effect.fields.firstIndex { $0.name == name } ?? effect.fields.count)
     }
 
-    /// The fields in two columns, the second from the `split`th on.
+    /// The fields in two columns, the second from the `split`th on, and the
+    /// note once under both.
     private func columns(at split: Int) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            rows(Array(effect.fields[..<split])).frame(width: Self.width - 12)
-            rows(Array(effect.fields[split...])).frame(width: Self.width - 12)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                rows(Array(effect.fields[..<split]), noted: false).frame(width: Self.width - 12)
+                rows(Array(effect.fields[split...]), noted: false).frame(width: Self.width - 12)
+            }
+            if let note {
+                noteText(note).padding([.horizontal, .bottom], 6)
+            }
         }
     }
 
-    private func rows(_ shown: [FieldView]) -> some View {
+    private func noteText(_ note: String) -> some View {
+        Text(note)
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
+    }
+
+    private func rows(_ shown: [FieldView], noted: Bool = true) -> some View {
         VStack(spacing: 3) {
             ForEach(shown, id: \.name) { field in
                 HStack(spacing: 4) {
@@ -956,13 +960,8 @@ private struct DevicePanel: View {
                 }
                 .frame(height: 19)
             }
-            if let note {
-                Text(note)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
+            if noted, let note {
+                noteText(note)
             }
         }
         .padding(6)
@@ -1059,6 +1058,20 @@ private struct DevicePanel: View {
         .background(Color(nsColor: Theme.gray(0.19)))
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0))
+    }
+}
+
+/// How an effect's fields are laid out in its panel.
+enum FieldColumns {
+    /// The rows the shortest panel holds under its header: 7 rows of 19
+    /// points 3 apart, with the padding, fit its 198 points under a header of
+    /// 24, and 8 do not.
+    static let rowsThatFit = 7
+
+    /// Where `count` fields break into a second column, or nil when one
+    /// holds them: half, the first column the longer.
+    static func split(_ count: Int) -> Int? {
+        count > rowsThatFit ? (count + 1) / 2 : nil
     }
 }
 
