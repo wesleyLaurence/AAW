@@ -199,6 +199,13 @@ then `vari_mu` on a vocal; `opto` for a vocal or bass that should sit steady;
 `vari_mu` with slow times, driven hard, for glue and a valve's tone; `vca` for
 even control of dense material (`daw describe effects.compressor`). Have the
 person hear the change, as the color is part of the choice.
+A part recorded straight in (DI) wants an `amp`: a bass at `voicing: bass`
+with `mix_percent` near 50, so the clean DI keeps the low end under the amp's
+grit (the dry signal is delayed in line with it); a guitar at `clean`,
+`crunch` or `lead`, its cabinet `matched` unless the part asks for another.
+It also roughens a synth bass or a lead. Driven, it comes out near full
+scale: set `output_db` for the level, and shape it with `bass_db`, `mid_db`
+and `treble_db` (`daw describe effects.amp`). Have the person hear it.
 A `de_esser` on a vocal, after its compressors, turns its esses down: set
 `frequency_hz` where they are and the threshold about 15 dB under the peak of
 what reaches it, then read its `fraction_over_1db_reduction`. A few percent to

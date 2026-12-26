@@ -12,6 +12,7 @@ use crate::envelope::{Envelope, Knob, Param};
 use crate::gauge::{Gauge, Hopper};
 use crate::meter::Ring;
 use crate::modulation::{Flanger, Grid, Phaser, Sweep, Tremolo};
+use crate::amp::{self, Amp};
 use crate::overdrive::Overdrive;
 use crate::reverb::{Kernel, Reverb, Shape};
 use crate::saturation::Saturation;
@@ -210,6 +211,10 @@ impl Plan {
             Effect::Flanger(_) => hash("flanger"),
             Effect::Saturation(s) => hash(("saturation", s.mode)),
             Effect::Overdrive(_) => hash("overdrive"),
+            Effect::Amp(a) => {
+                latency = amp::LATENCY;
+                hash(("amp", a.voicing, a.cabinet.resolved(a.voicing)))
+            }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding.
             Effect::Utility(u) => hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
@@ -327,6 +332,7 @@ pub enum Device {
     Flanger(Flanger),
     Saturation(Saturation),
     Overdrive(Overdrive),
+    Amp(Box<Amp>),
     Utility(Utility),
     /// An analyzer, which changes nothing: what it shows is read from the
     /// unit's ring.
@@ -547,6 +553,16 @@ impl Unit {
                 rate,
                 max_block,
             )),
+            Effect::Amp(a) => Device::Amp(Box::new(Amp::new(
+                a.voicing,
+                a.cabinet,
+                knob("gain_db", a.gain_db),
+                [param("bass_db", a.bass_db), param("mid_db", a.mid_db), param("treble_db", a.treble_db)],
+                knob("output_db", a.output_db),
+                knob("mix_percent", a.mix_percent),
+                rate,
+                max_block,
+            ))),
             Effect::Utility(u) => Device::Utility(Utility::new(
                 u.invert,
                 u.mono,
@@ -609,6 +625,7 @@ impl Unit {
             Device::Flanger(d) => d.process(x, clock),
             Device::Saturation(d) => d.process(x, clock),
             Device::Overdrive(d) => d.process(x, clock),
+            Device::Amp(d) => d.process(x, clock),
             Device::Utility(d) => d.process(x, clock),
             Device::Analyzer => {}
             Device::Offline(d) => d.process(x, clock),
@@ -657,6 +674,7 @@ impl Unit {
             (Device::Flanger(new), Device::Flanger(was)) => new.take_over(was),
             (Device::Saturation(new), Device::Saturation(was)) => new.take_over(was),
             (Device::Overdrive(new), Device::Overdrive(was)) => new.take_over(was),
+            (Device::Amp(new), Device::Amp(was)) => new.take_over(was),
             (Device::Utility(new), Device::Utility(was)) => new.take_over(was),
             (Device::Live(new), Device::Live(was)) => new.take_over(was.as_mut()),
             _ => {}

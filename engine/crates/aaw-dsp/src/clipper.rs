@@ -89,28 +89,37 @@ struct Oversampler {
     idle: usize,
 }
 
+/// The kernels of oversampling by `factor`: the interpolation kernel's phases
+/// after the first, `2 * HALF` taps each, every phase summing to one, and the
+/// decimation kernel, `2 * HALF * factor + 1` taps summing to one, a lowpass
+/// at half the song's rate.
+pub(crate) fn kernels(factor: usize) -> (Vec<f64>, Vec<f64>) {
+    let reach = (HALF * factor) as f64;
+    // A windowed sinc with its zeros at every sample of the song but the
+    // middle one, so interpolation leaves the samples as they are.
+    let tap = |offset: f64| {
+        let t = offset / factor as f64;
+        let sinc = if offset == 0.0 { 1.0 } else { (PI * t).sin() / (PI * t) };
+        let r = offset / reach;
+        sinc * i0(BETA * (1.0 - r * r).max(0.0).sqrt()) / i0(BETA)
+    };
+    let mut up = Vec::with_capacity((factor - 1) * 2 * HALF);
+    for phase in 1..factor {
+        let taps: Vec<f64> = (0..2 * HALF).map(|i| tap((i as f64 - HALF as f64 + 1.0) * factor as f64 - phase as f64)).collect();
+        let sum: f64 = taps.iter().sum();
+        up.extend(taps.iter().map(|t| t / sum));
+    }
+    let mut down: Vec<f64> = (0..=2 * HALF * factor)
+        .map(|i| if i % factor == 0 && i != HALF * factor { 0.0 } else { tap(i as f64 - reach) })
+        .collect();
+    let sum: f64 = down.iter().sum();
+    down.iter_mut().for_each(|t| *t /= sum);
+    (up, down)
+}
+
 impl Oversampler {
     fn new(factor: usize) -> Oversampler {
-        let reach = (HALF * factor) as f64;
-        // A windowed sinc with its zeros at every sample of the song but the
-        // middle one, so interpolation leaves the samples as they are.
-        let tap = |offset: f64| {
-            let t = offset / factor as f64;
-            let sinc = if offset == 0.0 { 1.0 } else { (PI * t).sin() / (PI * t) };
-            let r = offset / reach;
-            sinc * i0(BETA * (1.0 - r * r).max(0.0).sqrt()) / i0(BETA)
-        };
-        let mut up = Vec::with_capacity((factor - 1) * 2 * HALF);
-        for phase in 1..factor {
-            let taps: Vec<f64> = (0..2 * HALF).map(|i| tap((i as f64 - HALF as f64 + 1.0) * factor as f64 - phase as f64)).collect();
-            let sum: f64 = taps.iter().sum();
-            up.extend(taps.iter().map(|t| t / sum));
-        }
-        let mut down: Vec<f64> = (0..=2 * HALF * factor)
-            .map(|i| if i % factor == 0 && i != HALF * factor { 0.0 } else { tap(i as f64 - reach) })
-            .collect();
-        let sum: f64 = down.iter().sum();
-        down.iter_mut().for_each(|t| *t /= sum);
+        let (up, down) = kernels(factor);
         Oversampler {
             factor,
             up,

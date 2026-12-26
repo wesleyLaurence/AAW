@@ -36,6 +36,7 @@ tracks:
       - {type: flanger}
       - {type: saturation}
       - {type: overdrive}
+      - {type: amp}
       - {type: utility}
       - {type: analyzer}
       - {type: rack, effects: [{type: utility}]}

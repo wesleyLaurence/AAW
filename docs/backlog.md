@@ -219,7 +219,11 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   ring modulator; an equal-power auto-pan if the tremolo's linear one is
   heard as a dip in the middle ([modulation](features/modulation.md)).
 - Reverb types (plate, room, hall, chamber, spring, gated) and an impulse
-  response read from a file; an exciter; an amp and cabinet.
+  response read from a file, which an amp's cabinet could load too; an
+  exciter.
+- An amp's power stage with sag, a presence knob, a tone stack whose knobs
+  interact, mic placement on the cabinet, if a mix needs them
+  ([the amp](features/amp.md)).
 - Pitch correction: speed, scale, vibrato and drift, and a note's pitch
   edited by hand.
 - `daw align A B`: the offset and polarity between two tracks of one source,

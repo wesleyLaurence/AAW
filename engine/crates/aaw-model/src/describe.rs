@@ -347,6 +347,19 @@ const OVERDRIVE: &[Field] = &[
     number("mix_percent", "Mix", 0.0, 100.0, 100.0, "%"),
 ];
 
+/// An amp's fields. A driven signal's top is near full scale before its
+/// cabinet, so `output_db` sets about where it comes out.
+const AMP: &[Field] = &[
+    choice("voicing", "Voicing", &crate::schema::AmpVoicing::NAMES, Initial::Text("crunch")),
+    number("gain_db", "Gain", 0.0, 60.0, 12.0, "dB"),
+    number("bass_db", "Bass", -12.0, 12.0, 0.0, "dB"),
+    number("mid_db", "Middle", -12.0, 12.0, 0.0, "dB"),
+    number("treble_db", "Treble", -12.0, 12.0, 0.0, "dB"),
+    choice("cabinet", "Cabinet", &crate::schema::AmpCabinet::NAMES, Initial::Text("matched")),
+    number("output_db", "Output", -24.0, 24.0, 0.0, "dB"),
+    number("mix_percent", "Mix", 0.0, 100.0, 100.0, "%"),
+];
+
 /// A MIDI effect's fields, as the device panel before the instrument draws
 /// them; none is a lane target. The semitone fields are whole numbers.
 pub const ARPEGGIATOR: &[Field] = &[
@@ -549,6 +562,7 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "flanger" => FLANGER,
         "saturation" => SATURATION,
         "overdrive" => OVERDRIVE,
+        "amp" => AMP,
         "utility" => UTILITY,
         "rack" => RACK,
         "arpeggiator" => ARPEGGIATOR,
