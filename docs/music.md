@@ -207,6 +207,12 @@ instead); the same on an 808 keeps its sub clean; a guitar at `clean`,
 It also roughens a synth bass or a lead. Driven, it comes out near full
 scale: set `output_db` for the level, and shape it with `bass_db`, `mid_db`
 and `treble_db` (`daw describe effects.amp`). Have the person hear it.
+Two tracks of one source, two microphones on a drum, overheads against a
+close mic, a DI and its amp on two tracks, are lined up before anything else
+is done to them: `daw align PROJECT A B` measures how far apart they are and
+whether one is flipped, and holds the earlier back and flips the other in a
+utility `align`. It refuses two parts that share no clear offset; read it
+first with `--dry-run`, and with `--section` where both play.
 An `exciter` makes a part clearer without turning it up: its harmonics
 over `frequency_hz` (2000 to 8000 for a vocal's or a mix's top) at
 `mix_percent` 50, more for presence; `harmonics: even` is smoother, `odd`

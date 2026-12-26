@@ -10,7 +10,7 @@ reads songs through `aaw-py`.
 | Crate | Responsibility |
 |---|---|
 | `aaw-model` | Schema types (version 1, and 2 with MIDI tracks), validation, exact beats, canonical YAML, fingerprints, the event schedule and what each track plays, the schema `daw describe` prints, the warnings `daw check` gives |
-| `aaw-dsp` | Resampler (a port of `scipy.signal.resample_poly`), automation envelopes, the twelve effects and the offline device of the person's own that plays its cache, an instrument of the person's own fed the track's notes as events, the analyzer's meter and the loudness it and `daw listen` read, wavetables and the Synth |
+| `aaw-dsp` | Resampler (a port of `scipy.signal.resample_poly`), automation envelopes, the twelve effects and the offline device of the person's own that plays its cache, an instrument of the person's own fed the track's notes as events, the analyzer's meter and the loudness it and `daw listen` read, the lag and polarity of two signals `daw align` reads (`align.rs`), wavetables and the Synth |
 | `aaw-engine` | Song compilation, routing, latency alignment, mixing, the transport, offline and real-time drivers, input capture and taps for recording, waveform peaks |
 | `aaw-host` | The session host: commands, handles, undo, change log, saving, external edits, socket, recording; a project as a folder, made, moved and copied; the person's own devices, their manifests read, their code run and cached |
 | `aaw-cli` | The `daw` binary |
@@ -62,6 +62,7 @@ instead. It implements:
 | `daw model PATH...` | Canonical YAML and fingerprints, or validation errors |
 | `daw schedule PROJECT` | Every hit's start frame, track, pad and release frame |
 | `daw render PROJECT [--output DIR] [--track T] [--section S]` | Mix, stems, snapshot and `report.json`, which `daw listen` and `daw compare` read, with each compressor's, limiter's and clipper's reduction over the song and in each section; `--track` takes a track, a group or a return |
+| `daw align PROJECT A B [--section S] [--max-ms MS] [--dry-run]` | Two tracks of one source lined up (`aaw-cli/src/align.rs`): both rendered in memory as the song plays (`aaw_engine::offline::stems`), how far B trails A and its polarity measured (`aaw_dsp::align`, GCC-PHAT over windowed blocks), and, as one `batch`, the earlier held back by `delay_ms` and B flipped in a utility of id `align` at the head of each one's chain; what those hold now is counted, so a second run changes nothing; refused, nothing changed, when the offset's peak is under twice any other (`clarity`). See [time alignment](../docs/features/time-alignment.md) |
 | `daw host PROJECT` | Runs a session host until interrupted or `daw close` |
 | `daw play PROJECT [--from BEAT] [--seconds S] [--buffer FRAMES]` | Plays through the default output; see below |
 | `daw play PROJECT --benchmark` | Times the playback path in buffer-sized blocks without a device, and a compile, a recompile, building a renderer and each track's waveform peaks |

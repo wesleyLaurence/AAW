@@ -1,5 +1,5 @@
 //! The utility: the small channel moves that need no other device, in this
-//! order. `invert` flips the polarity of a channel or both; `mono` sums the
+//! order. `delay_ms` holds the signal back by whole frames; `invert` flips the polarity of a channel or both; `mono` sums the
 //! channels to their average; `mono_below_hz` sums only what lies below it,
 //! through a Linkwitz-Riley crossover of 24 dB per octave: each channel's
 //! highs plus the lows of the middle, which meet flat, so a bass stays in the
@@ -15,6 +15,10 @@ use aaw_model::Invert;
 
 #[derive(Clone, Debug)]
 pub struct Utility {
+    /// The frames held back, a ring of them, and where it is read and
+    /// written; empty without a delay.
+    delay: Vec<Frame>,
+    at: usize,
     invert: Invert,
     mono: bool,
     /// The crossover, when a frequency is given: the highpass on both
@@ -46,8 +50,11 @@ pub(crate) fn linkwitz_riley(cutoff_hz: f64, highpass: bool, rate: f64) -> Vec<S
 }
 
 impl Utility {
-    pub fn new(invert: Invert, mono: bool, mono_below_hz: Option<f64>, gain: Knob, pan: Knob, width: Knob, rate: f64, max_block: usize) -> Utility {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(invert: Invert, mono: bool, mono_below_hz: Option<f64>, delay_ms: f64, gain: Knob, pan: Knob, width: Knob, rate: f64, max_block: usize) -> Utility {
         Utility {
+            delay: vec![[0.0; 2]; delay_frames(delay_ms, rate)],
+            at: 0,
             invert,
             mono,
             // Another frequency is another signature, so the filters never
@@ -68,6 +75,10 @@ impl Utility {
         self.width.fill(clock.frame, clock.step, &mut widths[..n]);
         for i in 0..n {
             let mut f = x[i];
+            if !self.delay.is_empty() {
+                f = std::mem::replace(&mut self.delay[self.at], f);
+                self.at = (self.at + 1) % self.delay.len();
+            }
             match self.invert {
                 Invert::None => {}
                 Invert::Left => f[0] = -f[0],
@@ -103,6 +114,10 @@ impl Utility {
     /// Continues from `old`: the crossover keeps its state and the knobs
     /// glide to their own values.
     pub fn take_over(&mut self, old: &Utility) {
+        if self.delay.len() == old.delay.len() {
+            self.delay.copy_from_slice(&old.delay);
+            self.at = old.at;
+        }
         if let (Some(new), Some(was)) = (&mut self.crossover, &old.crossover) {
             new.0.take_over(&was.0);
             new.1.take_over(&was.1);
@@ -111,6 +126,11 @@ impl Utility {
         self.pan.take_over(&old.pan);
         self.width.take_over(&old.width);
     }
+}
+
+/// The whole frames `delay_ms` holds back at `rate`, the nearest.
+pub fn delay_frames(delay_ms: f64, rate: f64) -> usize {
+    (delay_ms / 1000.0 * rate).round() as usize
 }
 
 /// A gain after a device's own processing, as an equalizer's `output_db`:
@@ -163,7 +183,7 @@ mod tests {
 
     fn utility(invert: Invert, mono: bool, below: Option<f64>, gain: f64, pan: f64, width: f64) -> Utility {
         let knob = |v: f64| Knob::new(Param::fixed(v), 240);
-        Utility::new(invert, mono, below, knob(gain), knob(pan), knob(width), RATE, 4096)
+        Utility::new(invert, mono, below, 0.0, knob(gain), knob(pan), knob(width), RATE, 4096)
     }
 
     /// A second of two tones: 60 Hz in the middle, 2 kHz on the left alone.
@@ -200,6 +220,39 @@ mod tests {
     fn at_rest_it_passes_the_signal_through_bit_identical() {
         let x = signal();
         assert_eq!(through(utility(Invert::None, false, None, 0.0, 0.0, 100.0), x.clone()), x);
+    }
+
+    #[test]
+    fn a_delay_holds_the_signal_back_whole_frames_across_blocks() {
+        let knob = |v: f64| Knob::new(Param::fixed(v), 240);
+        let delayed = |ms: f64| Utility::new(Invert::Both, false, None, ms, knob(0.0), knob(0.0), knob(100.0), RATE, 4096);
+        let x = signal();
+        // 1 ms is 48 frames; 1.01 ms the nearest whole frame, 48 too.
+        for ms in [1.0, 1.01] {
+            let y = through(delayed(ms), x.clone());
+            assert!(y[..48].iter().all(|f| *f == [0.0, 0.0]));
+            assert!(y[48..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
+        }
+        // In blocks shorter than the delay, as long as it, and longer.
+        let mut u = delayed(2.5);
+        let mut y = x.clone();
+        for (i, chunk) in y.chunks_mut(37).enumerate() {
+            let n = [37, 120, 4096][i % 3].min(chunk.len());
+            u.process(&mut chunk[..n], clock());
+            u.process(&mut chunk[n..], clock());
+        }
+        assert!(y[120..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
+        // A new instance of the same delay goes on from the old one's frames.
+        let mut old = delayed(1.0);
+        let mut first = x[..1000].to_vec();
+        old.process(&mut first, clock());
+        let mut new = delayed(1.0);
+        new.take_over(&old);
+        let mut rest = x[1000..2000].to_vec();
+        new.process(&mut rest, clock());
+        assert_eq!(rest[0], [-x[952][0], -x[952][1]]);
+        assert_eq!(delay_frames(0.0, RATE), 0);
+        assert_eq!(delay_frames(100.0, 96000.0), 9600);
     }
 
     #[test]

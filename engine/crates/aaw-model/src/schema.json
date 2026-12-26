@@ -4025,6 +4025,13 @@
           "title": "Invert",
           "type": "string"
         },
+        "delay_ms": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Delay Ms",
+          "type": "number"
+        },
         "bypass": {
           "default": false,
           "title": "Bypass",

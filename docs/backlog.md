@@ -228,8 +228,9 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   ([the amp](features/amp.md)).
 - Pitch correction: speed, scale, vibrato and drift, and a note's pitch
   edited by hand.
-- `daw align A B`: the offset and polarity between two tracks of one source,
-  measured and applied.
+- Time alignment beyond `daw align`'s two tracks: a fraction of a frame
+  applied, a group or a return lined up, and an offset that changes over the
+  song ([time alignment](features/time-alignment.md)).
 - Sends from a return to a return.
 - MIDI controller and expression editing, including pedal, pitch bend and MPE.
 - MIDI files beyond one part (D65): a file of several tracks or channels made
@@ -355,7 +356,8 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   the measurement does.
 - For the mix skill's calls by ear: the vocal against the track by phrase,
   steady or jumping; sibilance by time in a vocal stem; the correlation and
-  polarity of two tracks; a band the arrangement leaves empty in a section,
+  polarity of every pair of stems in `daw listen` (`daw align --dry-run`
+  reads one pair); a band the arrangement leaves empty in a section,
   the octave above the bass most of all; and how many parts sound in each
   section.
 - Render caching per track.

@@ -1,0 +1,140 @@
+# Time alignment and polarity (implemented 2026-12-26)
+
+Status: built in the pull request that took the last of Tier 2 in the gap
+analysis of *Zen & the Art of Mixing*. Before it a track could be flipped
+with a utility's `invert`, and nudged only by moving its clips by hand, and
+whether two tracks were out of phase was a guess from the low bands of
+`daw compare`.
+
+## What
+
+```sh
+daw align SONG close room            # measure, then line room up to close
+daw align SONG kick-in kick-out --dry-run
+daw align SONG snare-top snare-bottom --section verse --max-ms 10
+```
+
+`daw align PROJECT A B` lines up two tracks of one source: two microphones
+on a drum, a close one and the overheads, a bass's DI and its amp. It
+renders the song as it plays, reads the two tracks' stems, and measures how
+far B trails A and whether it is A's polarity flipped. Then, as one undo
+step, it holds back whichever is earlier by a utility of id `align` at the
+head of its chain, with `delay_ms`, and flips B in its `align` utility when
+the two are of opposite polarity.
+
+```json
+{
+  "a": "close", "b": "room", "section": null,
+  "measured": {"offset_ms": 3.43, "offset_frames": 164.63, "polarity": "inverted",
+               "correlation": -0.956, "correlation_now": -0.095, "clarity": 6.96},
+  "align": {"close": {"delay_ms": 3.438, "invert": "none"},
+            "room": {"delay_ms": 0.0, "invert": "both"}},
+  "clear": true, "changed": true, "project_sha256": "…"
+}
+```
+
+- `offset_ms` and `offset_frames`: how far B trails A as the song plays now,
+  negative when it leads, to a fraction of a frame.
+- `polarity`: `same`, or `inverted` when the two are each other flipped.
+- `correlation`: how alike the two are at that offset, −1 to 1; under 0 for
+  `inverted`. `correlation_now` is the same at no offset: how they sum now.
+- `clarity`: how far the offset's peak stands over every other offset in the
+  window. Two takes of one source score several times; unrelated parts, or
+  a steady tone, whose every period is a peak, score under 2, and align then
+  refuses and changes nothing (`--dry-run` reports it with `clear: false`).
+- `align`: each track's `align` utility as it will be, or is.
+
+`--section` measures over one section, where the two play together.
+`--max-ms`, 30 unless given and 100 at most, is how far apart they are
+looked for: 30 ms is ten metres of air. `--dry-run` measures and says what
+would change, and changes nothing.
+
+The utility has a new field for it:
+
+| Field | Range | Default | What it does |
+|---|---|---|---|
+| `delay_ms` | 0…100 | 0 | Holds the signal back, the nearest whole frame at the song's rate |
+
+A utility's delay is not latency: the engine does not make it up, which is
+the point of it. Set by hand, it is a track's delay as other DAWs have one.
+
+## Why
+
+The book puts phase coherency first on drums: snare top and bottom, kick in
+and out, overheads against the close mics, a DI against its amp, a piano's
+mics and every stereo pair. Flip the polarity first, then time-align what is
+left with a tool made for it. Two tracks of one source a few milliseconds
+apart cancel each other at a comb of frequencies; 3.4 ms apart, the first
+notch is at 147 Hz, in a kick's body. By ear an agent cannot hear it, and by
+trial flips it can only find the polarity.
+
+## Design
+
+- **The song as it plays.** Both tracks are rendered in one pass of the
+  whole song (`aaw_engine::offline::stems`), their stems kept in memory
+  before the master's gain and end fade, which are the same in both. The
+  chains are in it, so an equalizer's phase is measured with the track,
+  and so is an `align` utility already there: a second run reads what is
+  left, which is nothing, and changes nothing.
+- **The offset from the phase transform.** The two mono sums are cut into
+  blocks of 16384 frames or more under a Hann window, half a block apart,
+  each zero-padded to twice its length. Their cross-spectra are summed and
+  each bin divided by its magnitude to the power 0.8 (GCC-PHAT, short of
+  the whole phase transform). Every band the two share then says where the
+  offset is, a kick's lows no more than a snare's crack, and the peak is a
+  few frames wide rather than a low note's period. A parabola through the
+  peak and its neighbours gives the fraction of a frame.
+- **The polarity from the plain correlation.** At that offset, the plain
+  correlation, which the lows weigh most in, as they do in a sum. Its sign
+  is the polarity.
+- **Clarity, and a refusal.** The peak's lobe runs out to where it stops
+  falling on each side; clarity is its height over the highest of the
+  correlation outside it. In the tests, two takes of one drum score 7, a
+  bass DI against its clipped amp 3.2, unrelated drums or noise 1.0 to 1.2
+  and a steady sine 1.6. Under 2 nothing is written.
+- **The earlier one held back.** A track can only be delayed, so the one
+  that arrives first waits for the other, as the close mics wait for the
+  overheads. What both `align` utilities hold back now is counted: the
+  earlier gets all of the difference and the later none.
+- **The delay in whole frames.** `delay_ms` is rounded to the nearest frame
+  at the song's rate, and align writes it to a thousandth of a millisecond,
+  which rounds back to the same frame at any rate up to 192 kHz. Half a frame
+  left over at 48 kHz is 10 µs, 2 dB down at 20 kHz in the sum of two
+  identical takes, and real takes differ more than that up there.
+- **One undo step.** A utility added at index 0, or the fields of the one
+  there, set in one `batch`, labelled "Align B to A".
+
+Measured, in the tests: a drum and its room take, 163 frames later, flipped,
+dulled by a 6 kHz lowpass and under a noise of its own, read as 164.6 frames
+(the lowpass holds the lows back 1.7), inverted, correlation −0.96; after,
+the two stems correlate over 0.9 at no offset and the close one is the same
+165 frames later. A half-frame offset is read within 0.15 of a frame. On
+BLITZ, its drums against a copy of their own stem 2.5 ms later and flipped
+read 2.5 ms, inverted, correlation −1.0, clarity 16.8; its drums against its
+bass, clarity 1.01, refused. One run takes about as long as a render of the
+song: 1.8 s for BLITZ.
+
+## Decisions
+
+- **The earlier one delayed, not the later one advanced.** Moving the later
+  track's clips earlier would keep the earlier one where it is, but a clip
+  is placed in beats, may be warped or looped, and a MIDI track has none to
+  move. A delay at the head of a chain works on any track.
+- **On the utility, not a field of the track.** The utility already holds
+  the polarity, and a delay beside it is the pair a time-alignment plugin
+  is. A track's delay field would be another place for the same thing.
+- **The phase transform short of whole.** Divided out entirely, the bins the
+  two barely share count as much as those they do; with a power of 0.8 a
+  bass's DI against its distorted amp reads right, and a drum against its
+  room take as sharply.
+- **Windowed blocks.** With square blocks, the edges every block shares in
+  both signals are a peak at no offset: a bass DI against its amp read 0
+  frames instead of 60.
+
+## Not done
+
+- A fraction of a frame applied: the delay is whole frames.
+- A group or a return lined up; align takes two tracks.
+- A two-track correlation reading in `daw listen` for every pair of stems;
+  `daw align --dry-run` reads one pair.
+- Alignment that changes over the song, as a moving player's microphones'.

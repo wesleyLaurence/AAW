@@ -73,7 +73,7 @@ render with and without it and use `daw compare`.
 | `overdrive` | `drive_db` 0–60 (24 unless given), `tone_hz` 200–20000 (6000 unless given), `output_db` ±24, `mix_percent` ([overdrive.md](overdrive.md)) |
 | `amp` | `voicing` clean/crunch/lead/bass, `gain_db` 0–60 (12 unless given), `bass_db`, `mid_db`, `treble_db` ±12, `cabinet` matched/none/1x12/2x12/4x12/8x10, `clean_below_hz` 20–500, `output_db` ±24, `mix_percent` ([amp.md](amp.md)) |
 | `exciter` | `band` above/below, `frequency_hz` 20–16000 (3000 unless given), `harmonics` even/odd/both, `drive_db` 0–24 (12), `mix_percent` (50), which adds ([exciter.md](exciter.md)) |
-| `utility` | `gain_db` −96…24, `pan` ±1, `width_percent` 0–400, `mono`, `mono_below_hz` 20–1000 or left out, `invert` none/left/right/both ([utility.md](utility.md)) |
+| `utility` | `gain_db` −96…24, `pan` ±1, `width_percent` 0–400, `mono`, `mono_below_hz` 20–1000 or left out, `invert` none/left/right/both, `delay_ms` 0–100 ([utility.md](utility.md), [time-alignment.md](time-alignment.md)) |
 | `analyzer` | No fields: changes nothing, and the app shows the sound through it ([analyzer.md](analyzer.md)); not inside a Synth patch |
 
 ## Semantics

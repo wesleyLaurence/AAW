@@ -26,11 +26,12 @@ effects:
 | `mono` | true/false | false | Sums the channels to their average |
 | `mono_below_hz` | 20…1000, or left out | left out | Sums only what lies below the frequency, so a bass sits in the middle while the rest keeps its width |
 | `invert` | `none`, `left`, `right`, `both` | `none` | Flips the polarity of the channel named, or of both |
+| `delay_ms` | 0…100 | 0 | Holds the signal back, the nearest whole frame at the song's rate; not latency, so nothing makes it up. `daw align` writes it ([time alignment](time-alignment.md)) |
 
-They apply in this order: invert, mono, mono below, width, gain, pan. `gain_db`,
+They apply in this order: delay, invert, mono, mono below, width, gain, pan. `gain_db`,
 `pan` and `width_percent` are lane targets, as `effects.REF.gain_db` and so on,
-and glide over 5 ms when edited while the song plays; `mono`, `mono_below_hz` and
-`invert` are a jump, so a playing song fades through a change of them as it does
+and glide over 5 ms when edited while the song plays; `mono`, `mono_below_hz`,
+`invert` and `delay_ms` are a jump, so a playing song fades through a change of them as it does
 through an added effect. `daw effect add SONG tracks.T utility --gain-db -3`
 adds one, `daw set` reaches each field, and in the app Add Effect › utility puts
 a panel with a bar or a switch for each field in the chain.

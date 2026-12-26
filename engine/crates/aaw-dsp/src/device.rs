@@ -226,9 +226,12 @@ impl Plan {
                 latency = exciter::LATENCY;
                 hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
             }
-            // A polarity flip or a sum to mono is a jump, so a change of either
-            // fades through rather than gliding.
-            Effect::Utility(u) => hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
+            // A polarity flip, a sum to mono or a delay is a jump, so a change
+            // of one fades through rather than gliding.
+            Effect::Utility(u) => {
+                let delay = crate::utility::delay_frames(u.delay_ms, rate as f64);
+                hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits), delay))
+            }
             Effect::Analyzer(_) => hash("analyzer"),
             // A rack is laid out into its effects before any plan is made.
             Effect::Rack(_) => hash("rack"),
@@ -589,6 +592,7 @@ impl Unit {
                 u.invert,
                 u.mono,
                 u.mono_below_hz,
+                u.delay_ms,
                 knob("gain_db", u.gain_db),
                 knob("pan", u.pan),
                 knob("width_percent", u.width_percent),
