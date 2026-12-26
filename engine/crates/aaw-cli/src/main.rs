@@ -2208,13 +2208,18 @@ fn headless(project: &Path, request: Request, play: Option<PlayArgs>) -> Result<
 
 /// Sends a command to the project's host, or runs it headless.
 fn route(cli: &Cli, project: &Path, command: Command, play: Option<PlayArgs>) -> Result<Json> {
+    route_expecting(cli, project, command, play, cli.expect.clone())
+}
+
+/// `route`, refused unless the song's project_sha256 is `expect`.
+fn route_expecting(cli: &Cli, project: &Path, command: Command, play: Option<PlayArgs>, expect: Option<String>) -> Result<Json> {
     let request = Request {
         command,
         origin: match cli.origin {
             Who::Agent => Origin::Agent,
             Who::User => Origin::User,
         },
-        expect: cli.expect.clone(),
+        expect,
         gesture: None,
     };
     // A move's own reply says where the project went.

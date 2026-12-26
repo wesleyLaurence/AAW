@@ -3,7 +3,7 @@
 //! the earlier one held back by a utility named `align` at the head of its
 //! chain, the later one's flipped there when it is the other's polarity.
 
-use crate::{route, text, Cli, Song};
+use crate::{route_expecting, text, Cli, Song};
 use aaw_dsp::align::{measure, CLEAR};
 use aaw_dsp::utility::delay_frames;
 use aaw_host::command::{Command, Fields};
@@ -19,6 +19,10 @@ pub const ID: &str = "align";
 /// The longest delay a utility holds, in ms.
 const MOST_MS: f64 = 100.0;
 
+/// The size of correlation a polarity is read from: under it the two sum
+/// about as well either way, and B's polarity is left as it is.
+const POLARITY: f64 = 0.2;
+
 /// A track's `align` utility as it is heard: its delay and polarity, none
 /// when it is bypassed, as a render skips it.
 struct Held {
@@ -32,6 +36,10 @@ fn held(p: &Project, track: &str) -> Result<Held> {
     let t = p.tracks.iter().find(|t| t.id == track).expect("a track found by its id");
     match t.effects.iter().find(|e| e.id() == Some(ID)) {
         None => Ok(Held { exists: false, bypassed: false, delay_ms: 0.0, invert: Invert::None }),
+        // Switched on, a bypassed one's other fields would sound too.
+        Some(Effect::Utility(u)) if u.bypass && (u.gain_db != 0.0 || u.pan != 0.0 || u.width_percent != 100.0 || u.mono || u.mono_below_hz.is_some()) => Err(format!(
+            "tracks.{track}.effects.{ID} is bypassed with gain, pan, width or mono of its own, which switching it on would sound: switch it on, or give it another id"
+        )),
         Some(Effect::Utility(u)) if u.bypass => Ok(Held { exists: true, bypassed: true, delay_ms: 0.0, invert: Invert::None }),
         Some(Effect::Utility(u)) if matches!(u.invert, Invert::None | Invert::Both) => {
             Ok(Held { exists: true, bypassed: false, delay_ms: u.delay_ms, invert: u.invert })
@@ -80,15 +88,16 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
         let silent = if stems[0].iter().all(|f| f[0] == 0.0 && f[1] == 0.0) { &a } else { &b };
         format!("{silent} is silent in the render{}: nothing to line up", section.map_or(String::new(), |s| format!(" of section {s}")))
     })?;
-    let inverted = found.correlation < 0.0;
+    let polarity_clear = found.correlation.abs() >= POLARITY;
+    let inverted = polarity_clear && found.correlation < 0.0;
     let lag_ms = found.lag / rate * 1000.0;
-    // How far the later one trails the earlier with what the two hold back
-    // now taken out; the earlier one is held back that long and the later
-    // not at all.
-    let apart = held_a.delay_ms - held_b.delay_ms + lag_ms;
-    let frames = delay_frames(apart.abs(), rate);
-    let delay = round(frames as f64 / rate * 1000.0, 3);
-    let (delay_a, delay_b) = if apart >= 0.0 { (delay, 0.0) } else { (0.0, delay) };
+    // B is changed and A kept, so A stays lined up with what it was lined
+    // up to before: B's delay less how far it trails now. When B would have
+    // to be early, it holds nothing and A waits for it instead.
+    let whole = |ms: f64| round(delay_frames(ms, rate) as f64 / rate * 1000.0, 3);
+    let wanted_b = held_b.delay_ms - lag_ms;
+    let (delay_a, delay_b) = if wanted_b >= 0.0 { (held_a.delay_ms, whole(wanted_b)) } else { (whole(held_a.delay_ms - wanted_b), 0.0) };
+    let a_moved = (delay_a - held_a.delay_ms).abs() > 1e-9 && held_a.delay_ms > 0.0;
     let flip = |i: Invert| match i {
         Invert::None => Invert::Both,
         _ => Invert::None,
@@ -97,7 +106,7 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     let measured = json!({
         "offset_ms": round(lag_ms, 3),
         "offset_frames": round(found.lag, 2),
-        "polarity": if inverted { "inverted" } else { "same" },
+        "polarity": if !polarity_clear { "unclear" } else if inverted { "inverted" } else { "same" },
         "correlation": round(found.correlation, 3),
         "correlation_now": round(found.correlation_now, 3),
         "clarity": round(found.clarity, 2),
@@ -128,10 +137,23 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
         }
         return Err(format!("{why}. Nothing was changed; --dry-run reads it, --section reads a part where they play together"));
     }
-    if delay > MOST_MS {
-        return Err(format!("{a} and {b} would be {delay} ms apart, over the {MOST_MS} ms a utility holds back"));
+    if delay_a.max(delay_b) > MOST_MS {
+        return Err(format!("{a} or {b} would be held back {} ms, over the {MOST_MS} ms a utility holds", delay_a.max(delay_b)));
     }
     reply["clear"] = json!(true);
+    let mut notes = Vec::new();
+    if !polarity_clear {
+        notes.push(format!(
+            "the two correlate {:.2} at that offset, too little to say their polarity: {b}'s is left as it is; the low bands of the two together, flipped and not, decide it",
+            found.correlation
+        ));
+    }
+    if a_moved {
+        notes.push(format!("{a} waits longer than it did, for {b}: what was lined up to {a} before is to be lined up again"));
+    }
+    if !notes.is_empty() {
+        reply["note"] = json!(notes.join("; "));
+    }
     // What changes, track by track: a new utility at the head of the chain,
     // or the fields of the one there.
     let mut commands = Vec::new();
@@ -176,7 +198,9 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
         return Ok(reply);
     }
     let label = format!("Align {b} to {a}");
-    let done = route(cli, project, Command::Batch { commands, label: Some(label) }, None)?;
+    // Refused if the song changed while it was measured.
+    let expect = cli.expect.clone().or_else(|| Some(aaw_model::project_hash(&p)));
+    let done = route_expecting(cli, project, Command::Batch { commands, label: Some(label) }, None, expect)?;
     reply["changed"] = json!(true);
     if let (Some(out), Some(done)) = (reply.as_object_mut(), done.as_object()) {
         for key in ["project_sha256", "change"] {

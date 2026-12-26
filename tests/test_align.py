@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from scipy.signal import butter, lfilter
+from scipy.signal import butter, hilbert, lfilter, sosfiltfilt
 
 from helpers import SR, cli, daw, render, stem
 
@@ -106,13 +106,15 @@ def test_the_one_that_leads_is_the_one_held_back(kit):
 
 def test_an_align_utility_there_is_counted_and_changed(kit):
     # Held back too far by hand: the utility there is part of what is
-    # measured, and set to what lines them up.
+    # measured; close, a, keeps it, and the room waits the rest.
     daw("effect", "add", kit, "tracks.close", "--type", "utility", "--id", "align")
     daw("set", kit, "tracks.close.effects.align.delay_ms", 9)
     out = daw("align", kit, "close", "room")
     assert out["measured"]["offset_ms"] == pytest.approx(3.43 - 9, abs=0.05)
-    assert out["align"]["close"]["delay_ms"] == 3.438
-    assert daw("get", kit, "tracks.close.effects.align.delay_ms") == 3.438
+    assert out["align"]["close"]["delay_ms"] == 9
+    assert out["align"]["room"]["delay_ms"] == pytest.approx(9 - 3.43, abs=0.03)
+    assert daw("get", kit, "tracks.room.effects.align.delay_ms") == out["align"]["room"]["delay_ms"]
+    assert not daw("align", kit, "close", "room")["changed"]
 
 
 def test_a_bypassed_align_utility_is_heard_as_nothing_and_switched_on(kit):
@@ -133,6 +135,52 @@ def test_a_lag_past_the_window_is_refused(kit):
     # Out of reach: the peak at the window's edge, or none clear in it.
     with pytest.raises(ValueError, match="edge of the 2 ms|no clear lag within 2 ms"):
         daw("align", kit, "close", "room", "--max-ms", 2)
+    assert daw("get", kit, "tracks.close.effects") == []
+
+
+def test_a_third_track_leaves_the_first_pair_lined_up(tmp_path):
+    close = drums()
+    top = np.concatenate([close[48:], np.zeros(48)])  # 1 ms ahead of close
+    path = project(tmp_path, {"close": close, "room": room_of(close), "top": top})
+    daw("align", path, "close", "room")
+    assert daw("get", path, "tracks.close.effects.align.delay_ms") == 3.438
+    # Top leads close by 1 ms and close is held back 3.438: top waits for it,
+    # and close keeps what lines it up with the room.
+    out = daw("align", path, "close", "top")
+    assert out["align"]["close"]["delay_ms"] == 3.438
+    assert out["align"]["top"]["delay_ms"] == pytest.approx(4.438, abs=0.03)
+    assert "note" not in out
+    assert daw("get", path, "tracks.close.effects.align.delay_ms") == 3.438
+    assert not daw("align", path, "close", "room")["changed"]
+
+
+def test_a_polarity_the_two_hardly_share_is_left_as_it_is(tmp_path):
+    # The lows turned a quarter round and the highs as they were: a clear
+    # lag, and a correlation at it too small to say which way up.
+    close = drums()
+    low = sosfiltfilt(butter(4, 400, output="sos", fs=SR), close)
+    high = sosfiltfilt(butter(4, 2000, "high", output="sos", fs=SR), close)
+    turned = np.imag(hilbert(low)) + 0.3 * high
+    path = project(tmp_path, {"close": close, "turned": np.concatenate([np.zeros(100), turned[:-100]])})
+    out = daw("align", path, "close", "turned")
+    assert out["measured"]["polarity"] == "unclear" and out["measured"]["clarity"] > 4
+    assert out["align"]["turned"]["invert"] == "none" and "polarity" in out["note"]
+    assert daw("get", path, "tracks.turned.effects") == []
+    assert daw("get", path, "tracks.close.effects.align.delay_ms") == 2.083
+
+
+def test_a_bypassed_utility_of_its_own_settings_is_not_switched_on(kit):
+    daw("effect", "add", kit, "tracks.room", "--type", "utility", "--id", "align")
+    daw("set", kit, "tracks.room.effects.align.gain_db", -12)
+    daw("set", kit, "tracks.room.effects.align.bypass", "true")
+    with pytest.raises(ValueError, match="bypassed with gain"):
+        daw("align", kit, "close", "room")
+    assert daw("get", kit, "tracks.close.effects") == []
+
+
+def test_an_edit_is_refused_unless_the_song_is_the_one_expected(kit):
+    with pytest.raises(ValueError):
+        daw("--expect", "0" * 64, "align", kit, "close", "room")
     assert daw("get", kit, "tracks.close.effects") == []
 
 

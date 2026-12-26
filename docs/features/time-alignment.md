@@ -35,7 +35,10 @@ the two are of opposite polarity.
 
 - `offset_ms` and `offset_frames`: how far B trails A as the song plays now,
   negative when it leads, to a fraction of a frame.
-- `polarity`: `same`, or `inverted` when the two are each other flipped.
+- `polarity`: `same`, or `inverted` when the two are each other flipped,
+  or `unclear` when their correlation at the offset is under 0.2 either way:
+  they sum about as well flipped or not, B's polarity is left as it is, and
+  a `note` says the low bands of the two together decide it.
 - `correlation`: how alike the two are at that offset, −1 to 1; under 0 for
   `inverted`. `correlation_now` is the same at no offset: how they sum now.
 - `clarity`: how far the offset's peak stands over every other offset in the
@@ -97,18 +100,25 @@ trial flips it can only find the polarity.
   and a steady sine 1.6. Under 2 nothing is written.
 - **The earlier one held back.** A track can only be delayed, so the one
   that arrives first waits for the other, as the close mics wait for the
-  overheads. What both `align` utilities hold back now is counted: the
-  earlier gets all of the difference and the later none. A bypassed `align`
-  utility is heard as nothing, as the render skips it: it counts as no
-  delay and no flip, and is written whole and switched on when the two need
-  it, or left as it is when they do not.
+  overheads. What both `align` utilities hold back now is counted, and B is
+  the one changed: A keeps its delay, so a kit lined up a pair at a time to
+  one track (`daw align SONG overheads kik`, then `overheads snare`, or
+  `close room` then `close top`) stays lined up. Only when B would have to
+  play early does it hold nothing and A wait for it instead, with a `note`
+  that what was lined up to A before is to be lined up again. A bypassed
+  `align` utility is heard as nothing, as the render skips it: it counts as
+  no delay and no flip, and is written whole and switched on when the two
+  need it, or left as it is when they do not; one bypassed with gain, pan,
+  width or mono of its own is refused, as switching it on would sound them.
 - **The delay in whole frames.** `delay_ms` is rounded to the nearest frame
   at the song's rate, and align writes it to a thousandth of a millisecond,
   which rounds back to the same frame at any rate up to 192 kHz. Half a frame
   left over at 48 kHz is 10 µs, 2 dB down at 20 kHz in the sum of two
   identical takes, and real takes differ more than that up there.
 - **One undo step.** A utility added at index 0, or the fields of the one
-  there, set in one `batch`, labelled "Align B to A".
+  there, set in one `batch`, labelled "Align B to A", refused unless the
+  song is the one measured (its `project_sha256`, or `--expect`'s): a
+  render takes seconds, and the person may edit the song meanwhile.
 
 Measured, in the tests: a drum and its room take, 163 frames later, flipped,
 dulled by a 6 kHz lowpass and under a noise of its own, read as 164.6 frames
@@ -137,7 +147,12 @@ song: 1.8 s for BLITZ.
   written: a bypassed `align` utility counted as if it were heard, so its
   delay was added twice once switched on; a lobe that filled a short window,
   whose clarity came out infinite; and an offset past the window, clipped to
-  its edge. Each now counts as nothing or is refused.
+  its edge. Each now counts as nothing or is refused. The second found four
+  more: a third track lined up to an aligned one reset that one's delay,
+  breaking its first pair, so B is now the one changed; a bypassed utility
+  switched on sounded its own gain or mono, so such a one is refused; a
+  polarity was flipped on a correlation near 0, so under 0.2 it is left; and
+  the batch did not check that the song was the one measured.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.
