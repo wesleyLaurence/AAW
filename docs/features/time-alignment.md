@@ -42,6 +42,9 @@ the two are of opposite polarity.
   window. Two takes of one source score several times; unrelated parts, or
   a steady tone, whose every period is a peak, score under 2, and align then
   refuses and changes nothing (`--dry-run` reports it with `clear: false`).
+  It refuses too when the best offset is at the window's edge, where the
+  two may be further apart than `--max-ms` looks, and when the peak's lobe
+  fills the window, leaving nothing to stand over (clarity 0).
 - `align`: each track's `align` utility as it will be, or is.
 
 `--section` measures over one section, where the two play together.
@@ -95,7 +98,10 @@ trial flips it can only find the polarity.
 - **The earlier one held back.** A track can only be delayed, so the one
   that arrives first waits for the other, as the close mics wait for the
   overheads. What both `align` utilities hold back now is counted: the
-  earlier gets all of the difference and the later none.
+  earlier gets all of the difference and the later none. A bypassed `align`
+  utility is heard as nothing, as the render skips it: it counts as no
+  delay and no flip, and is written whole and switched on when the two need
+  it, or left as it is when they do not.
 - **The delay in whole frames.** `delay_ms` is rounded to the nearest frame
   at the song's rate, and align writes it to a thousandth of a millisecond,
   which rounds back to the same frame at any rate up to 192 kHz. Half a frame
@@ -127,6 +133,11 @@ song: 1.8 s for BLITZ.
   two barely share count as much as those they do; with a power of 0.8 a
   bass's DI against its distorted amp reads right, and a drum against its
   room take as sharply.
+- **What is not a reading.** The review found three ways a guess got
+  written: a bypassed `align` utility counted as if it were heard, so its
+  delay was added twice once switched on; a lobe that filled a short window,
+  whose clarity came out infinite; and an offset past the window, clipped to
+  its edge. Each now counts as nothing or is refused.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.

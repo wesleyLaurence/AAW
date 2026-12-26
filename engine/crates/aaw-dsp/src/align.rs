@@ -29,8 +29,12 @@ pub struct Alignment {
     /// height over the highest of the phase transform's correlation outside
     /// its lobe. Two signals of one source make one peak several times any
     /// other; two of none, or a steady tone, whose every period is a peak,
-    /// make one hardly over the next. Under `CLEAR` the lag is a guess.
+    /// make one hardly over the next. Under `CLEAR` the lag is a guess, and
+    /// it is 0 when the lobe fills the window, with nothing to stand over.
     pub clarity: f64,
+    /// The peak is at the window's edge: the two may be further apart than
+    /// it reaches, and the lag is no reading.
+    pub edge: bool,
 }
 
 /// How much each bin's magnitude is divided out: 1 is the phase alone,
@@ -123,7 +127,8 @@ pub fn measure(a: &[f64], b: &[f64], max_lag: usize) -> Option<Alignment> {
         lag: best as f64 + fraction,
         correlation: at(&plain, best) / scale,
         correlation_now: at(&plain, 0) / scale,
-        clarity: if second > 0.0 { height / second } else { f64::INFINITY },
+        clarity: if second > 0.0 { height / second } else { 0.0 },
+        edge: best.abs() == max_lag,
     })
 }
 
@@ -257,6 +262,32 @@ mod tests {
             let found = measure(&a, &b, 1440).unwrap();
             assert!(found.clarity < CLEAR, "{found:?}");
         }
+    }
+
+    #[test]
+    fn a_lag_past_the_window_is_its_edge_not_its_reading() {
+        // Past the window, a reading is not to be trusted: its peak on the
+        // window's edge, as dull takes slope up to it, or not clear.
+        let a = drums(1, 480000);
+        for b in [room(&a, 2000, 1.0), filtered(&room(&a, 2000, 1.0), 200.0, false)] {
+            let found = measure(&a, &b, 1440).unwrap();
+            assert!(found.edge || found.clarity < CLEAR, "{found:?}");
+        }
+        // A dull take just past a short window: the window ends on its
+        // broad peak's slope.
+        let dull = |x: &[f64]| filtered(x, 500.0, false);
+        let found = measure(&dull(&a), &dull(&room(&a, 30, 1.0)), 20).unwrap();
+        assert!(found.edge && found.lag == 20.0, "{found:?}");
+        assert!(!measure(&a, &room(&a, 1400, 1.0), 1440).unwrap().edge);
+    }
+
+    #[test]
+    fn a_window_its_lobe_fills_is_not_clear() {
+        // Two unrelated low parts, looked for 2 frames either way: the lobe
+        // of so low a correlation is wider than that.
+        let low = |seed| filtered(&drums(seed, 480000), 150.0, false);
+        let found = measure(&low(1), &low(2), 2).unwrap();
+        assert!(found.clarity < CLEAR, "{found:?}");
     }
 
     #[test]

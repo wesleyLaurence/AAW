@@ -19,9 +19,11 @@ pub const ID: &str = "align";
 /// The longest delay a utility holds, in ms.
 const MOST_MS: f64 = 100.0;
 
-/// A track's `align` utility as it is: its delay and polarity.
+/// A track's `align` utility as it is heard: its delay and polarity, none
+/// when it is bypassed, as a render skips it.
 struct Held {
     exists: bool,
+    bypassed: bool,
     delay_ms: f64,
     invert: Invert,
 }
@@ -29,9 +31,10 @@ struct Held {
 fn held(p: &Project, track: &str) -> Result<Held> {
     let t = p.tracks.iter().find(|t| t.id == track).expect("a track found by its id");
     match t.effects.iter().find(|e| e.id() == Some(ID)) {
-        None => Ok(Held { exists: false, delay_ms: 0.0, invert: Invert::None }),
+        None => Ok(Held { exists: false, bypassed: false, delay_ms: 0.0, invert: Invert::None }),
+        Some(Effect::Utility(u)) if u.bypass => Ok(Held { exists: true, bypassed: true, delay_ms: 0.0, invert: Invert::None }),
         Some(Effect::Utility(u)) if matches!(u.invert, Invert::None | Invert::Both) => {
-            Ok(Held { exists: true, delay_ms: u.delay_ms, invert: u.invert })
+            Ok(Held { exists: true, bypassed: false, delay_ms: u.delay_ms, invert: u.invert })
         }
         Some(Effect::Utility(u)) => Err(format!(
             "tracks.{track}.effects.{ID} inverts {} alone; align flips both channels: set its invert to none or both first",
@@ -109,11 +112,15 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
             b.clone(): {"delay_ms": delay_b, "invert": invert_b.as_str()},
         },
     });
-    if found.clarity < CLEAR {
-        let why = format!(
-            "{a} and {b} have no clear lag within {max_ms} ms (clarity {:.2}, under {CLEAR}): two takes of one source make one peak several times any other; unrelated parts, or a steady tone, whose every period is a peak, do not",
+    if found.edge || found.clarity < CLEAR {
+        let why = if found.edge {
+            format!("{a} and {b} line up best at the edge of the {max_ms} ms looked through: they may be further apart; a larger --max-ms looks further")
+        } else {
+            format!(
+            "{a} and {b} have no clear lag within {max_ms} ms (clarity {:.2}, under {CLEAR}): two takes of one source make one peak several times any other; unrelated parts, a steady tone, whose every period is a peak, or two further apart than that, which a larger --max-ms looks for, do not",
             found.clarity
-        );
+            )
+        };
         if dry_run {
             reply["clear"] = json!(false);
             reply["note"] = json!(why);
@@ -131,11 +138,20 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     for (track, was, delay_ms, invert) in [(&a, &held_a, delay_a, held_a.invert), (&b, &held_b, delay_b, invert_b)] {
         if was.exists {
             let field = |name: &str| format!("tracks.{track}.effects.{ID}.{name}");
-            if (was.delay_ms - delay_ms).abs() > 1e-9 {
+            let changes = (was.delay_ms - delay_ms).abs() > 1e-9 || was.invert != invert;
+            // A bypassed one is heard as nothing: it is written whole and
+            // switched on, or left as it is when nothing is wanted of it.
+            if was.bypassed && changes {
                 commands.push(Command::Set { path: field("delay_ms"), value: json!(delay_ms) });
-            }
-            if was.invert != invert {
                 commands.push(Command::Set { path: field("invert"), value: json!(invert.as_str()) });
+                commands.push(Command::Set { path: field("bypass"), value: json!(false) });
+            } else if !was.bypassed {
+                if (was.delay_ms - delay_ms).abs() > 1e-9 {
+                    commands.push(Command::Set { path: field("delay_ms"), value: json!(delay_ms) });
+                }
+                if was.invert != invert {
+                    commands.push(Command::Set { path: field("invert"), value: json!(invert.as_str()) });
+                }
             }
         } else if delay_ms > 0.0 || invert != Invert::None {
             let mut fields = Fields::new();

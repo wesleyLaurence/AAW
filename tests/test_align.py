@@ -115,6 +115,27 @@ def test_an_align_utility_there_is_counted_and_changed(kit):
     assert daw("get", kit, "tracks.close.effects.align.delay_ms") == 3.438
 
 
+def test_a_bypassed_align_utility_is_heard_as_nothing_and_switched_on(kit):
+    daw("align", kit, "close", "room")
+    daw("set", kit, "tracks.close.effects.align.bypass", "true")
+    daw("set", kit, "tracks.room.effects.align.bypass", "true")
+    out = daw("align", kit, "close", "room")
+    assert out["measured"]["offset_ms"] == pytest.approx(3.43, abs=0.05)
+    assert out["measured"]["polarity"] == "inverted" and out["changed"]
+    assert out["align"] == {"close": {"delay_ms": 3.438, "invert": "none"}, "room": {"delay_ms": 0.0, "invert": "both"}}
+    close, room = daw("get", kit, "tracks.close.effects.align"), daw("get", kit, "tracks.room.effects.align")
+    assert close.get("bypass") in (None, False) and close["delay_ms"] == 3.438
+    assert room.get("bypass") in (None, False) and room["invert"] == "both"
+    assert not daw("align", kit, "close", "room")["changed"]
+
+
+def test_a_lag_past_the_window_is_refused(kit):
+    # Out of reach: the peak at the window's edge, or none clear in it.
+    with pytest.raises(ValueError, match="edge of the 2 ms|no clear lag within 2 ms"):
+        daw("align", kit, "close", "room", "--max-ms", 2)
+    assert daw("get", kit, "tracks.close.effects") == []
+
+
 def test_unrelated_tracks_are_refused_and_left_alone(tmp_path):
     path = project(tmp_path, {"one": drums(seed=1), "two": drums(seed=2)[::-1].copy()})
     sha = daw("status", path)["project_sha256"]
