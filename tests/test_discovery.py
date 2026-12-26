@@ -125,7 +125,7 @@ def test_describe_batch_lists_every_op_a_batch_takes(tmp_path):
 
 def test_help_lists_what_a_command_takes():
     effect = run("effect", "add", "--help").stdout
-    for kind in ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "utility", "analyzer", "rack", "device", "arpeggiator", "chord", "scale", "velocity"]:
+    for kind in ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "utility", "analyzer", "rack", "device", "arpeggiator", "chord", "scale", "velocity"]:
         assert f"\n{kind}\n" in effect
     assert "--type SLUG" in effect and "daw plugin list" in effect
     assert "MIDI effects, on a MIDI track" in effect and "--gate-percent" in effect

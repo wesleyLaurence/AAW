@@ -2,6 +2,7 @@
 //! Synth, as block processors with explicit state. Output never depends on
 //! how the timeline is cut into blocks, and processing never allocates.
 
+pub mod amp;
 pub mod biquad;
 pub mod chorus;
 pub mod clipper;

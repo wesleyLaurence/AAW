@@ -2975,6 +2975,95 @@ pub struct Overdrive {
     pub bypass: bool,
 }
 
+/// An amp's voicing: its gain stages, the bands its tone knobs turn and the
+/// tone it has with them at 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AmpVoicing {
+    /// One stage with headroom, a scooped middle and a bright top.
+    Clean,
+    /// Two stages that break up, the middle pushed.
+    Crunch,
+    /// Three stages, the lows cut before them, the middle scooped.
+    Lead,
+    /// One stage for a bass, the lows kept before it.
+    Bass,
+}
+
+impl AmpVoicing {
+    pub const NAMES: [&'static str; 4] = ["clean", "crunch", "lead", "bass"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AmpVoicing::Clean => "clean",
+            AmpVoicing::Crunch => "crunch",
+            AmpVoicing::Lead => "lead",
+            AmpVoicing::Bass => "bass",
+        }
+    }
+}
+
+/// The speaker cabinet an amp plays through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AmpCabinet {
+    /// The voicing's own: a 1x12 for clean, a 4x12 for crunch and lead, an
+    /// 8x10 for bass.
+    Matched,
+    /// No cabinet: the amp's output as it is.
+    None,
+    /// One 12-inch speaker, open at the back.
+    OneByTwelve,
+    /// Two 12-inch speakers.
+    TwoByTwelve,
+    /// Four 12-inch speakers, closed at the back.
+    FourByTwelve,
+    /// A bass cabinet of eight 10-inch speakers.
+    EightByTen,
+}
+
+impl AmpCabinet {
+    pub const NAMES: [&'static str; 6] = ["matched", "none", "1x12", "2x12", "4x12", "8x10"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AmpCabinet::Matched => "matched",
+            AmpCabinet::None => "none",
+            AmpCabinet::OneByTwelve => "1x12",
+            AmpCabinet::TwoByTwelve => "2x12",
+            AmpCabinet::FourByTwelve => "4x12",
+            AmpCabinet::EightByTen => "8x10",
+        }
+    }
+
+    /// The cabinet a voicing plays through, `matched` resolved.
+    pub fn resolved(self, voicing: AmpVoicing) -> AmpCabinet {
+        match (self, voicing) {
+            (AmpCabinet::Matched, AmpVoicing::Clean) => AmpCabinet::OneByTwelve,
+            (AmpCabinet::Matched, AmpVoicing::Bass) => AmpCabinet::EightByTen,
+            (AmpCabinet::Matched, _) => AmpCabinet::FourByTwelve,
+            (c, _) => c,
+        }
+    }
+}
+
+/// An amp: the signal driven by `gain_db` through a voicing's gain stages,
+/// its bass, middle and treble, a speaker cabinet, trimmed by `output_db`,
+/// the dry signal under it below `clean_below_hz` when given, and mixed
+/// under the dry signal.
+#[derive(Clone, Debug)]
+pub struct Amp {
+    pub id: Option<String>,
+    pub voicing: AmpVoicing,
+    pub gain_db: f64,
+    pub bass_db: f64,
+    pub mid_db: f64,
+    pub treble_db: f64,
+    pub cabinet: AmpCabinet,
+    pub clean_below_hz: Option<f64>,
+    pub output_db: f64,
+    pub mix_percent: f64,
+    pub bypass: bool,
+}
+
 /// Which channels a utility flips the polarity of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Invert {
@@ -3097,13 +3186,14 @@ pub enum Effect {
     Flanger(Flanger),
     Saturation(Saturation),
     Overdrive(Overdrive),
+    Amp(Amp),
     Utility(Utility),
     Analyzer(Analyzer),
     Rack(Rack),
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 19] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 20] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -3144,6 +3234,7 @@ impl Effect {
             Effect::Flanger(_) => "flanger",
             Effect::Saturation(_) => "saturation",
             Effect::Overdrive(_) => "overdrive",
+            Effect::Amp(_) => "amp",
             Effect::Utility(_) => "utility",
             Effect::Analyzer(_) => "analyzer",
             Effect::Rack(_) => "rack",
@@ -3170,6 +3261,7 @@ impl Effect {
             Effect::Flanger(x) => x.bypass = bypass,
             Effect::Saturation(x) => x.bypass = bypass,
             Effect::Overdrive(x) => x.bypass = bypass,
+            Effect::Amp(x) => x.bypass = bypass,
             Effect::Utility(x) => x.bypass = bypass,
             Effect::Analyzer(x) => x.bypass = bypass,
             Effect::Rack(x) => x.bypass = bypass,
@@ -3259,6 +3351,7 @@ impl Effect {
             Effect::Flanger(e) => e.id.as_deref(),
             Effect::Saturation(e) => e.id.as_deref(),
             Effect::Overdrive(e) => e.id.as_deref(),
+            Effect::Amp(e) => e.id.as_deref(),
             Effect::Utility(e) => e.id.as_deref(),
             Effect::Analyzer(e) => e.id.as_deref(),
             Effect::Rack(e) => e.id.as_deref(),
@@ -3283,6 +3376,7 @@ impl Effect {
             Effect::Flanger(e) => e.bypass,
             Effect::Saturation(e) => e.bypass,
             Effect::Overdrive(e) => e.bypass,
+            Effect::Amp(e) => e.bypass,
             Effect::Utility(e) => e.bypass,
             Effect::Analyzer(e) => e.bypass,
             Effect::Rack(e) => e.bypass,
@@ -3341,7 +3435,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'amp', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3383,6 +3477,10 @@ impl Effect {
             ],
             "saturation" => &["type", "id", "mode", "drive_db", "output_db", "mix_percent", "bypass"],
             "overdrive" => &["type", "id", "drive_db", "tone_hz", "output_db", "mix_percent", "bypass"],
+            "amp" => &[
+                "type", "id", "voicing", "gain_db", "bass_db", "mid_db", "treble_db", "cabinet",
+                "clean_below_hz", "output_db", "mix_percent", "bypass",
+            ],
             "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "bypass"],
             "analyzer" => &["type", "id", "bypass"],
             "rack" => &["type", "id", "name", "effects", "bypass"],
@@ -3735,6 +3833,51 @@ impl Effect {
                     }))
                 })()
             }
+            "amp" => {
+                let voicing = f.opt(ctx, "voicing", AmpVoicing::Crunch, |c, x| {
+                    v::literal_str(c, x, &AmpVoicing::NAMES).map(|m| match m {
+                        "clean" => AmpVoicing::Clean,
+                        "lead" => AmpVoicing::Lead,
+                        "bass" => AmpVoicing::Bass,
+                        _ => AmpVoicing::Crunch,
+                    })
+                });
+                let gain_db = float(ctx, "gain_db", 12.0, Bounds::ge_le("0", "60"));
+                let bass_db = float(ctx, "bass_db", 0.0, Bounds::ge_le("-12", "12"));
+                let mid_db = float(ctx, "mid_db", 0.0, Bounds::ge_le("-12", "12"));
+                let treble_db = float(ctx, "treble_db", 0.0, Bounds::ge_le("-12", "12"));
+                let cabinet = f.opt(ctx, "cabinet", AmpCabinet::Matched, |c, x| {
+                    v::literal_str(c, x, &AmpCabinet::NAMES).map(|m| match m {
+                        "none" => AmpCabinet::None,
+                        "1x12" => AmpCabinet::OneByTwelve,
+                        "2x12" => AmpCabinet::TwoByTwelve,
+                        "4x12" => AmpCabinet::FourByTwelve,
+                        "8x10" => AmpCabinet::EightByTen,
+                        _ => AmpCabinet::Matched,
+                    })
+                });
+                let clean_below_hz = f.opt(ctx, "clean_below_hz", None, |c, x| {
+                    v::optional(c, x, |c, x| v::float(c, x, Bounds::ge_le("20", "500")))
+                });
+                let output_db = float(ctx, "output_db", 0.0, Bounds::ge_le("-24", "24"));
+                let mix_percent = float(ctx, "mix_percent", 100.0, Bounds::ge_le("0", "100"));
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                (|| {
+                    Some(Effect::Amp(Amp {
+                        id: id?,
+                        voicing: voicing?,
+                        gain_db: gain_db?,
+                        bass_db: bass_db?,
+                        mid_db: mid_db?,
+                        treble_db: treble_db?,
+                        cabinet: cabinet?,
+                        clean_below_hz: clean_below_hz?,
+                        output_db: output_db?,
+                        mix_percent: mix_percent?,
+                        bypass: bypass?,
+                    }))
+                })()
+            }
             "utility" => {
                 let gain_db = float(ctx, "gain_db", 0.0, Bounds::ge_le("-96", "24"));
                 let pan = float(ctx, "pan", 0.0, Bounds::ge_le("-1", "1"));
@@ -3987,6 +4130,17 @@ impl Effect {
             Effect::Overdrive(e) => {
                 o.float("drive_db", e.drive_db, 24.0);
                 o.float("tone_hz", e.tone_hz, 6000.0);
+                o.float("output_db", e.output_db, 0.0);
+                o.float("mix_percent", e.mix_percent, 100.0);
+            }
+            Effect::Amp(e) => {
+                o.str("voicing", e.voicing.as_str(), "crunch");
+                o.float("gain_db", e.gain_db, 12.0);
+                o.float("bass_db", e.bass_db, 0.0);
+                o.float("mid_db", e.mid_db, 0.0);
+                o.float("treble_db", e.treble_db, 0.0);
+                o.str("cabinet", e.cabinet.as_str(), "matched");
+                o.opt("clean_below_hz", e.clean_below_hz.map(Value::Float));
                 o.float("output_db", e.output_db, 0.0);
                 o.float("mix_percent", e.mix_percent, 100.0);
             }

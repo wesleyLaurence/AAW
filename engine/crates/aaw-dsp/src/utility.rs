@@ -40,7 +40,7 @@ pub fn balance(pan: f64) -> [f64; 2] {
 
 /// A fourth-order Linkwitz-Riley filter: a second-order Butterworth twice,
 /// whose lowpass and highpass sum to an allpass.
-fn linkwitz_riley(cutoff_hz: f64, highpass: bool, rate: f64) -> Vec<Section> {
+pub(crate) fn linkwitz_riley(cutoff_hz: f64, highpass: bool, rate: f64) -> Vec<Section> {
     let section = butter(2, cutoff_hz, highpass, rate);
     [section.clone(), section].concat()
 }

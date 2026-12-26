@@ -817,6 +817,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -869,6 +870,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1230,6 +1234,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1282,6 +1287,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1479,6 +1487,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1531,6 +1540,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2265,6 +2277,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -2317,6 +2330,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2795,6 +2811,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility"
               },
               "propertyName": "type"
@@ -2844,6 +2861,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3088,6 +3108,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -3140,6 +3161,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3705,6 +3729,119 @@
       "title": "Overdrive",
       "type": "object"
     },
+    "Amp": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "amp",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "voicing": {
+          "default": "crunch",
+          "enum": [
+            "clean",
+            "crunch",
+            "lead",
+            "bass"
+          ],
+          "title": "Voicing",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 12,
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "bass_db": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "Bass Db",
+          "type": "number"
+        },
+        "mid_db": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "Mid Db",
+          "type": "number"
+        },
+        "treble_db": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "Treble Db",
+          "type": "number"
+        },
+        "cabinet": {
+          "default": "matched",
+          "enum": [
+            "matched",
+            "none",
+            "1x12",
+            "2x12",
+            "4x12",
+            "8x10"
+          ],
+          "title": "Cabinet",
+          "type": "string"
+        },
+        "clean_below_hz": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 20,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clean Below Hz"
+        },
+        "output_db": {
+          "default": 0,
+          "maximum": 24,
+          "minimum": -24,
+          "title": "Output Db",
+          "type": "number"
+        },
+        "mix_percent": {
+          "default": 100,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Mix Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Amp",
+      "type": "object"
+    },
     "Utility": {
       "additionalProperties": false,
       "properties": {
@@ -4121,6 +4258,7 @@
                 "flanger": "#/$defs/Flanger",
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
+                "amp": "#/$defs/Amp",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer"
               },
@@ -4171,6 +4309,9 @@
               },
               {
                 "$ref": "#/$defs/Overdrive"
+              },
+              {
+                "$ref": "#/$defs/Amp"
               },
               {
                 "$ref": "#/$defs/Utility"
