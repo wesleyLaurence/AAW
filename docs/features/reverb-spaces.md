@@ -40,7 +40,7 @@ hold. `daw describe effects.reverb` says what each space is for.
 | `room` | 18, from 1.5 to 30 ms, 40% of the energy | from 5 ms | as `diffuse` |
 | `chamber` | 12, from 4 to 45 ms, 25% of the energy | rises over 20 ms | lows 0.8 times as long; damped at 0.7 times `damping_hz` |
 | `plate` | none | from 0.5 ms | lows 0.6 times as long; damped at 1.6 times `damping_hz` |
-| `spring` | none: echoes every 27 to 45 ms | the coils' | the loop's feedback; damped at `damping_hz`, 5 kHz at most |
+| `spring` | none: echoes every 27 to 45 ms at 1 kHz | the coils' | the loop's feedback; damped at `damping_hz`, 5 kHz at most |
 | `gated` | none | from 2 ms | held for `decay_seconds` as it falls 6 dB, cut over 15 ms |
 
 - **A hall, a room, a chamber and a plate** are the diffuse response's
@@ -56,13 +56,18 @@ hold. `daw describe effects.reverb` says what each space is for.
   energy. They are drawn from their own generator, so the tail's noise is
   the same whatever they are. In a room the loudest of them in the first
   30 ms stands more than six times over the tail's level after 50 ms.
-- **A spring** is two coils for each channel, round trips near 29 and
-  37 ms on the left and 33 and 43 ms on the right, each moved up to 2 ms
-  by the seed. A coil is a loop: the trip's delay, a chain of 100
-  first-order allpasses (coefficient -0.65) that holds back each trip's lows
-  about 10 ms behind its highs, a one-pole lowpass at the damping, and a
-  feedback that falls 60 dB in `decay_seconds`. Each echo is spread more
-  than the last, as a spring's are. A hiss of noise at a tenth of the
+- **A spring** is two coils for each channel, round trips at 1 kHz near
+  29 and 37 ms on the left and 33 and 43 ms on the right, each moved up to
+  2 ms by the seed. A coil is a loop: a delay line, a chain of 100
+  first-order allpasses, each turning a quarter round at 3.2 kHz, and a
+  one-pole lowpass at the damping. Under 3.2 kHz a section delays about
+  0.1 ms and far over it hardly at all, so each trip's 300 Hz comes about
+  7 ms after its 3 kHz, at any rate, since the corner is in Hz. The line is
+  the trip less what the chain and the lowpass delay at 1 kHz, so a trip
+  there takes the trip's time; the feedback falls 60 dB in `decay_seconds`
+  and makes up what the lowpass takes off at 1 kHz (or a quarter of the
+  damping, when that is lower), held under 1 so the loop always dies away.
+  Each echo is spread more than the last, as a spring's are. A hiss of noise at a tenth of the
   coils' energy, decaying with them, then a band from 150 Hz to the
   damping (5 kHz at most) through Butterworth filters of 12 dB per octave.
 - **A gated one** is noise through a Butterworth lowpass of 12 dB per
@@ -87,9 +92,11 @@ In the reverb's tests, at 48 kHz:
   at the same damping.
 - A gated response at 0.3 s is 0.3 s and 15 ms long, every 50 ms of its
   hold within 7 dB of its first.
-- A spring's 200 to 400 Hz arrive more than 3 ms after its 2.5 to 4 kHz in
-  its first 60 ms; under 3% of its energy comes before 25 ms, before its
-  first echo.
+- A coil of 30 ms brings its 800 to 1250 Hz round in 30.7 ms, and its 200
+  to 400 Hz 7.0 ms after its 2.5 to 4 kHz, at 44.1, 48 and 96 kHz alike
+  (within 1.5 ms and between 6 and 10 ms in the test). A spring has under a
+  tenth of its first echoes' energy before 15 ms, before the highs of its
+  shortest trip; at the lowest damping and a 4 s decay it dies away.
 - Each is the same for the same seed and another for another, each
   channel's energy is 1, and the channels are their own.
 - A song whose reverb has no `space` renders bit for bit as before: the
@@ -121,6 +128,18 @@ costs what it did, by the response's length.
 - **A spring from a loop, not a recorded tank.** The allpass chain in a
   feedback loop is how spring reverbs are modelled; it gives the echoes
   that come round and spread, which is what makes one ratty.
+- **The loop timed at 1 kHz.** The review of the first version found the
+  chain's delay left out of the loop: a 29 ms coil took about 39 ms a trip,
+  its lows rang about a third longer than `decay_seconds`, and its spread
+  was set in frames, half as long at 96 kHz. The line now gives up what the
+  chain delays at 1 kHz, the corner is in Hz, and the feedback makes up the
+  lowpass's loss; before, the coil's 1 kHz came round at 40 ms and its
+  spread at 96 kHz was 3.4 ms.
+- **Two columns in the app.** With `space`, a reverb has eight fields, one
+  more than the shortest device panel holds in a column. Every effect with
+  more than seven now lays them out in two, half in each, as the
+  compressor's and the gate's are: the reverb, and the phaser, the flanger
+  and the amp, which had overflowed the shortest panel since they came.
 
 ## Not done
 

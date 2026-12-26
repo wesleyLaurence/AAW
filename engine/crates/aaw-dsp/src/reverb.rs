@@ -280,25 +280,46 @@ fn space(shape: &Shape, space: &Space) -> [Vec<f64>; 2] {
     })
 }
 
-/// Sections of the allpass chain in a spring's loop, and their coefficient:
-/// negative, so the lows of each trip are delayed more than the highs.
+/// Sections of the allpass chain in a spring's loop, and the frequency each
+/// turns a quarter round at: under it a section delays by about `1 / (pi f)`,
+/// 0.1 ms, and far over it hardly at all, so the lows of each trip come
+/// about 10 ms after the highs, at every rate.
 const COIL: usize = 100;
-const COIL_A: f64 = -0.65;
+const COIL_HZ: f64 = 3200.0;
+
+/// What delays a coil's loop beside its line, at `hz`: the chain of allpasses
+/// with coefficient `c` and the one-pole lowpass with pole `lp`, in frames.
+fn coil_delay(c: f64, lp: f64, hz: f64, rate: f64) -> f64 {
+    let cos = (2.0 * PI * hz / rate).cos();
+    let section = (1.0 - c * c) / (1.0 + c * c + 2.0 * c * cos);
+    let lowpass = (lp * cos - lp * lp) / (1.0 - 2.0 * lp * cos + lp * lp);
+    COIL as f64 * section + lowpass
+}
 
 /// A coil's response to an impulse: the loop of its round trip, `trip`
-/// frames, through the allpass chain and a lowpass at `damping_hz`, fed back
-/// to fall 60 dB in `decay` seconds.
+/// frames at 1 kHz, through the allpass chain and a lowpass at `damping_hz`,
+/// fed back to fall 60 dB in `decay` seconds. The line is the trip less what
+/// the chain and the lowpass delay at 1 kHz, so a trip there takes `trip`
+/// frames; the lows take longer and the highs less. The feedback makes up
+/// what the lowpass takes off at 1 kHz, or a quarter of the damping when
+/// that is lower, so the decay holds there and the top falls faster.
 fn coil(trip: usize, decay: f64, damping_hz: f64, rate: f64, length: usize) -> Vec<f64> {
-    let g = 10f64.powf(-3.0 * trip as f64 / rate / decay);
     let lp = (-2.0 * PI * damping_hz.min(0.45 * rate) / rate).exp();
-    let mut line = vec![0.0; trip];
+    let at = 2.0 * PI * (damping_hz / 4.0).min(1000.0) / rate;
+    let passed = (1.0 - lp) / (1.0 - 2.0 * lp * at.cos() + lp * lp).sqrt();
+    // Under 1, which the lowpass passes at 0 Hz, so the loop always dies away.
+    let g = (10f64.powf(-3.0 * trip as f64 / rate / decay) / passed).min(0.9999);
+    let t = (PI * COIL_HZ / rate).tan();
+    let c = (t - 1.0) / (t + 1.0);
+    let line_frames = (trip as f64 - coil_delay(c, lp, 1000.0, rate)).round().max(1.0) as usize;
+    let mut line = vec![0.0; line_frames];
     let mut chain = [[0.0f64; 2]; COIL];
     let (mut y, mut w) = (0.0, 0);
     let mut out = vec![0.0; length];
     for (n, o) in out.iter_mut().enumerate() {
         let mut v = line[w];
         for s in chain.iter_mut() {
-            let next = COIL_A * v + s[0] - COIL_A * s[1];
+            let next = c * v + s[0] - c * s[1];
             (s[0], s[1]) = (v, next);
             v = next;
         }
@@ -306,7 +327,7 @@ fn coil(trip: usize, decay: f64, damping_hz: f64, rate: f64, length: usize) -> V
         *o = y;
         let impulse = if n == 0 { 1.0 } else { 0.0 };
         line[w] = impulse + g * y;
-        w = (w + 1) % trip;
+        w = (w + 1) % line_frames;
     }
     out
 }
@@ -891,7 +912,7 @@ mod tests {
         for space in [Hall, Room, Chamber, Plate, Spring] {
             let ir = spaced(space, 2.0);
             let mid = decay_time(&ir, 700.0, 1400.0);
-            assert!((mid / 2.0 - 1.0).abs() < 0.2, "{space:?}: {mid}");
+            assert!((mid / 2.0 - 1.0).abs() < 0.1, "{space:?}: {mid}");
         }
         for space in ReverbSpace::NAMES.iter().skip(1).map(|_| ()).zip([Hall, Room, Chamber, Plate, Spring, Gated]).map(|(_, s)| s) {
             let a = spaced(space, 1.0);
@@ -956,22 +977,44 @@ mod tests {
     }
 
     #[test]
-    fn a_spring_repeats_its_trip_and_its_highs_come_first() {
-        let ir = spaced(ReverbSpace::Spring, 2.0);
-        // Where in the first 60 ms a band's energy is, on average.
-        let centre = |low: f64, high: f64| {
-            let mut band: Vec<Frame> = ir.to_vec();
-            Cascade::new(butter(4, low, true, 48000.0)).process(&mut band);
-            Cascade::new(butter(4, high, false, 48000.0)).process(&mut band);
-            let part = &band[..2880];
+    fn a_coils_trip_is_its_length_at_1_khz_and_its_spread_the_same_at_every_rate() {
+        // Where in its first echo a band's energy is, on average, in ms.
+        let centre = |rate: f64, trip_ms: f64, low: f64, high: f64| {
+            let trip = (trip_ms / 1000.0 * rate).round() as usize;
+            let mut band: Vec<Frame> = coil(trip, 2.0, 5000.0, rate, 3 * trip).into_iter().map(|v| [v, 0.0]).collect();
+            Cascade::new(butter(4, low, true, rate)).process(&mut band);
+            Cascade::new(butter(4, high, false, rate)).process(&mut band);
+            // The first echo, from half a trip to a trip and a half.
+            let part = &band[trip / 2..3 * trip / 2];
             let e: f64 = part.iter().map(|f| f[0] * f[0]).sum();
-            part.iter().enumerate().map(|(i, f)| i as f64 * f[0] * f[0]).sum::<f64>() / e / 48.0
+            (trip / 2) as f64 / rate * 1000.0 + part.iter().enumerate().map(|(i, f)| i as f64 * f[0] * f[0]).sum::<f64>() / e / rate * 1000.0
         };
-        let (low, high) = (centre(200.0, 400.0), centre(2500.0, 4000.0));
-        assert!(low > high + 3.0, "{low} ms against {high} ms");
-        // The first echo comes after a trip along a coil, 27 ms or more: before
-        // it there is only the hiss.
+        for rate in [44100.0, 48000.0, 96000.0] {
+            // The middle comes round in the trip, so the feedback is right for it.
+            let middle = centre(rate, 30.0, 800.0, 1250.0);
+            assert!((middle - 30.0).abs() < 1.5, "{rate}: {middle} ms");
+            // The lows trail the highs by about 8 ms, whatever the rate.
+            let spread = centre(rate, 30.0, 200.0, 400.0) - centre(rate, 30.0, 2500.0, 4000.0);
+            assert!(spread > 6.0 && spread < 10.0, "{rate}: {spread} ms");
+        }
+    }
+
+    #[test]
+    fn a_dark_long_spring_still_dies_away() {
+        // At the lowest damping the feedback that makes up the lowpass's loss
+        // is held under 1, and the tail falls.
+        let ir = impulse_response(&Shape { space: ReverbSpace::Spring, decay_seconds: 4.0, damping_hz: 500.0, predelay_ms: 0.0, ..shape() });
+        assert!(ir.iter().all(|f| f[0].is_finite() && f[1].is_finite()));
+        let last: f64 = ir[ir.len() - 4800..].iter().map(|f| f[0] * f[0]).sum();
+        assert!(last < 1e-6, "{last}");
+    }
+
+    #[test]
+    fn a_spring_waits_for_its_first_echo() {
+        let ir = spaced(ReverbSpace::Spring, 2.0);
+        // The shortest trip is 27 ms at 1 kHz and its highs come about 9 ms
+        // sooner: before 15 ms there is only the hiss.
         let between = |from: f64, to: f64| ir[(from * 48.0) as usize..(to * 48.0) as usize].iter().map(|f| f[0] * f[0]).sum::<f64>();
-        assert!(between(0.0, 25.0) < 0.1 * between(27.0, 67.0), "{} {}", between(0.0, 25.0), between(27.0, 67.0));
+        assert!(between(0.0, 15.0) < 0.1 * between(27.0, 67.0), "{} {}", between(0.0, 15.0), between(27.0, 67.0));
     }
 }

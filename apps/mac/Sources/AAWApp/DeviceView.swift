@@ -875,13 +875,31 @@ private struct DevicePanel: View {
         case "compressor": 420 + Self.width - 12
         case "gate": 2 * (Self.width - 12) + 50
         case _ where DynamicsLayout.metered.contains(effect.kind): Self.width + 50
+        case _ where Self.split(effect.fields.count) != nil: 2 * (Self.width - 12) + 12
         default: Self.width
         }
     }
 
-    /// The effect's fields a row each, with the marks that automate them.
-    private var fields: some View {
-        rows(effect.fields)
+    /// The rows the shortest panel holds under its header: 7 rows of 19
+    /// points 3 apart, with the padding, fit its 198 points under a header of
+    /// 24, and 8 do not.
+    static let rowsThatFit = 7
+
+    /// Where `count` fields break into a second column, or nil when one
+    /// holds them: half, the first column the longer.
+    static func split(_ count: Int) -> Int? {
+        count > rowsThatFit ? (count + 1) / 2 : nil
+    }
+
+    /// The effect's fields a row each, with the marks that automate them; in
+    /// two columns when more than the shortest panel holds, as a phaser's,
+    /// a flanger's, an amp's or a reverb's are.
+    @ViewBuilder private var fields: some View {
+        if let split = Self.split(effect.fields.count) {
+            columns(at: split)
+        } else {
+            rows(effect.fields)
+        }
     }
 
     /// A compressor's fields in two columns, the second from its character
@@ -914,8 +932,12 @@ private struct DevicePanel: View {
 
     /// The fields in two columns, the second from the field named `name` on.
     private func columns(from name: String) -> some View {
-        let split = effect.fields.firstIndex { $0.name == name } ?? effect.fields.count
-        return HStack(alignment: .top, spacing: 0) {
+        columns(at: effect.fields.firstIndex { $0.name == name } ?? effect.fields.count)
+    }
+
+    /// The fields in two columns, the second from the `split`th on.
+    private func columns(at split: Int) -> some View {
+        HStack(alignment: .top, spacing: 0) {
             rows(Array(effect.fields[..<split])).frame(width: Self.width - 12)
             rows(Array(effect.fields[split...])).frame(width: Self.width - 12)
         }
