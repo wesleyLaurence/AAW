@@ -104,8 +104,11 @@ trial flips it can only find the polarity.
   the one changed: A keeps its delay, so a kit lined up a pair at a time to
   one track (`daw align SONG overheads kik`, then `overheads snare`, or
   `close room` then `close top`) stays lined up. Only when B would have to
-  play early does it hold nothing and A wait for it instead, with a `note`
-  that what was lined up to A before is to be lined up again. A bypassed
+  play early does it hold nothing and A wait for it instead. A track lined
+  up before may have been lined up to either of them, and align keeps no
+  record of to which: so whenever A's or B's delay or polarity changes and
+  other tracks hold an `align` of their own, a `note` names them all, to be
+  lined up again to the track they were lined up to. A bypassed
   `align` utility is heard as nothing, as the render skips it: it counts as
   no delay and no flip, and is written whole and switched on when the two
   need it, or left as it is when they do not; one bypassed with gain, pan,
@@ -117,8 +120,10 @@ trial flips it can only find the polarity.
   identical takes, and real takes differ more than that up there.
 - **One undo step.** A utility added at index 0, or the fields of the one
   there, set in one `batch`, labelled "Align B to A", refused unless the
-  song is the one measured (its `project_sha256`, or `--expect`'s): a
-  render takes seconds, and the person may edit the song meanwhile.
+  song is the one measured, the `project_sha256` of the song read from
+  disk: a render takes seconds, and the person may edit the song meanwhile,
+  or have an edit the host has not saved yet. An `--expect` must be that one
+  too.
 
 Measured, in the tests: a drum and its room take, 163 frames later, flipped,
 dulled by a 6 kHz lowpass and under a noise of its own, read as 164.6 frames
@@ -152,7 +157,12 @@ song: 1.8 s for BLITZ.
   breaking its first pair, so B is now the one changed; a bypassed utility
   switched on sounded its own gain or mono, so such a one is refused; a
   polarity was flipped on a correlation near 0, so under 0.2 it is left; and
-  the batch did not check that the song was the one measured.
+  the batch did not check that the song was the one measured. The third
+  found that a delay changing from none, or B's changing, broke pairs lined
+  up to them without a word, and that an `--expect` of the host's unsaved
+  song stood in for the measured one: the note now names every track lined
+  up before whenever either track moves, and `--expect` must be the song
+  measured.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.
