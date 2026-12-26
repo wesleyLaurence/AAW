@@ -271,11 +271,17 @@ fn extent(p: &Project, section: Option<&str>) -> Result<(i64, Option<(i64, i64)>
     Ok((total, region))
 }
 
-/// The song with every mute and solo cleared: what `stems` renders.
+/// The song with every mute and solo cleared, a Sampler's pads' too: what
+/// `stems` renders.
 pub fn unmuted(p: &Project) -> Project {
     let mut p = p.clone();
     for t in &mut p.tracks {
         (t.mute, t.solo) = (false, false);
+        if let Some(aaw_model::Midi { instrument: Some(aaw_model::Instrument::Sampler(s)), .. }) = &mut t.midi {
+            for pad in s.pads.values_mut() {
+                (pad.mute, pad.solo) = (false, false);
+            }
+        }
     }
     for g in &mut p.groups {
         (g.mute, g.solo) = (false, false);

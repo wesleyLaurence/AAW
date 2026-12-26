@@ -291,6 +291,17 @@ mod tests {
     }
 
     #[test]
+    fn a_take_that_is_not_numbers_is_never_clear() {
+        // As a device that blew up leaves one: whatever comes of it, align
+        // refuses it, as it refuses a clarity under CLEAR or not a number.
+        let a = drums(1, 48000);
+        let mut b = room(&a, 100, 1.0);
+        b[24000] = f64::NAN;
+        let found = measure(&a, &b, 480).unwrap();
+        assert!(!(found.clarity >= CLEAR) || !found.lag.is_finite() || !found.correlation.is_finite(), "{found:?}");
+    }
+
+    #[test]
     fn silence_is_no_reading() {
         let a = drums(1, 48000);
         assert_eq!(measure(&a, &vec![0.0; 48000], 480), None);

@@ -79,7 +79,8 @@ trial flips it can only find the polarity.
 - **The song as it plays.** Both tracks are rendered in one pass of the
   whole song (`aaw_engine::offline::stems`), their stems kept in memory
   before the master's gain and end fade, which are the same in both, and
-  with mute and solo left out: they are how a person listens, so a muted
+  with mute and solo left out, a track's, a group's, a return's and a
+  Sampler pad's: they are how a person listens, so a muted
   track, or one another's solo silences, is measured as it would sound.
   The caches of devices of the person's own are made from that song too,
   so a device's input is as it would sound, and is the cache a render of
@@ -201,7 +202,11 @@ song: 1.8 s for BLITZ.
   every `delay_ms` at 0, a chorus's and a flanger's too, rather than a
   utility's alone; the ninth, a second delay mid-crossfade snapping to one
   tap; the tenth, a track soloed or muted to listen reported silent; the
-  eleventh, devices' caches still made from the song soloed.
+  eleventh, devices' caches still made from the song soloed; the twelfth, a
+  pad's own mute and solo still counted, and a reading that was not a
+  number, which a device that blew up could leave, passing the refusal. A
+  stem with samples that are not numbers is now refused before it is
+  measured.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.

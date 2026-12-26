@@ -105,6 +105,9 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     let settled = aaw_host::devices::settle(&aaw_engine::offline::unmuted(&p), directory, true)?;
     let (rate, stems) = aaw_engine::offline::stems(&path, &[&a, &b], section, settled.caches)?;
     let rate = rate as f64;
+    if let Some(i) = stems.iter().position(|s| s.iter().any(|f| !(f[0].is_finite() && f[1].is_finite()))) {
+        return Err(format!("{} has samples that are not numbers in the render: nothing to line up", [&a, &b][i]));
+    }
     let found = measure(&mono(&stems[0]), &mono(&stems[1]), (max_ms / 1000.0 * rate).round().max(1.0) as usize).ok_or_else(|| {
         let silent = if stems[0].iter().all(|f| f[0] == 0.0 && f[1] == 0.0) { &a } else { &b };
         format!("{silent} is silent in the render{}: nothing to line up", section.map_or(String::new(), |s| format!(" of section {s}")))
@@ -145,7 +148,8 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
             b.clone(): {"delay_ms": delay_b, "invert": invert_b.as_str()},
         },
     });
-    if found.edge || found.clarity < CLEAR {
+    // A reading that is not a number is not clear either.
+    if found.edge || !(found.clarity >= CLEAR) || !found.lag.is_finite() || !found.correlation.is_finite() {
         let why = if found.edge {
             format!("{a} and {b} line up best at the edge of the {max_ms} ms looked through: they may be further apart; a larger --max-ms looks further")
         } else {
