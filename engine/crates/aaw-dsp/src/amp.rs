@@ -220,10 +220,13 @@ impl Allpass {
 }
 
 /// What turns the dry signal as the amp turns its low end near a crossover
-/// at `hz`: a polarity and up to two first-order allpasses, those of 96
-/// corners from 5 Hz up that come nearest the amp's phase `turn(f)` over two
-/// octaves either side, each frequency counted by how much both halves of the
-/// crossover play it.
+/// at `hz`: none, one first-order allpass with the polarity flipped, or two,
+/// those of 96 corners from 5 Hz to four times the crossover that come
+/// nearest the amp's phase `turn(f)` over two octaves either side, each
+/// frequency counted by how much both halves of the crossover play it.
+/// These are the turns of a highpass's lead, of no order, the second or the
+/// fourth: each ends in phase high up, where the dry signal is blended with
+/// the amp as it is, so a mix under 100 leaves the top alone.
 fn aligned(hz: f64, rate: f64, mut turn: impl FnMut(f64) -> Complex64) -> (f64, Vec<Allpass>) {
     let points: Vec<(f64, f64, Complex64)> = (-16..=16)
         .map(|k| {
@@ -233,27 +236,21 @@ fn aligned(hz: f64, rate: f64, mut turn: impl FnMut(f64) -> Complex64) -> (f64, 
             (r / ((1.0 + r) * (1.0 + r)), 2.0 * PI * f / rate, u / u.norm())
         })
         .collect();
-    let top = 0.45 * rate;
+    let top = (4.0 * hz).min(0.45 * rate);
     let corners: Vec<Allpass> = (0..96).map(|i| Allpass::at(5.0 * (top / 5.0).powf(i as f64 / 95.0), rate)).collect();
     let responses: Vec<Vec<Complex64>> = corners.iter().map(|a| points.iter().map(|p| a.response(p.1)).collect()).collect();
     let one = vec![Complex64::new(1.0, 0.0); points.len()];
     let error = |sign: f64, r: &dyn Fn(usize) -> Complex64| -> f64 { points.iter().enumerate().map(|(k, p)| p.0 * (p.2 - r(k) * sign).norm_sqr()).sum() };
-    let mut best = (f64::INFINITY, 1.0, Vec::new());
-    for sign in [1.0, -1.0] {
-        let e = error(sign, &|k| one[k]);
+    let mut best = (error(1.0, &|k| one[k]), 1.0, Vec::new());
+    for i in 0..corners.len() {
+        let e = error(-1.0, &|k| responses[i][k]);
         if e < best.0 {
-            best = (e, sign, Vec::new());
+            best = (e, -1.0, vec![i]);
         }
-        for i in 0..corners.len() {
-            let e = error(sign, &|k| responses[i][k]);
+        for j in i..corners.len() {
+            let e = error(1.0, &|k| responses[i][k] * responses[j][k]);
             if e < best.0 {
-                best = (e, sign, vec![i]);
-            }
-            for j in i..corners.len() {
-                let e = error(sign, &|k| responses[i][k] * responses[j][k]);
-                if e < best.0 {
-                    best = (e, sign, vec![i, j]);
-                }
+                best = (e, 1.0, vec![i, j]);
             }
         }
     }
@@ -726,6 +723,21 @@ mod tests {
                         let wet = at(&set(v, c, 0.0), hz);
                         assert!(sum > wet.min(0.0) - 1.0 && sum < wet.max(0.0) + 1.0, "{v:?} {c:?} {fc} {hz}: {sum} {wet}");
                     }
+                    // Over the crossover, a mix of 50 or 0 is as it is with no
+                    // crossover, a dB either way: the dry signal blended there is
+                    // turned only near the crossover.
+                    for mix in [50.0, 0.0] {
+                        for hz in [fc * 4.0, 1000.0, 3000.0] {
+                            let with = at(&Set { clean_below: Some(fc), mix, ..set(v, c, 0.0) }, hz);
+                            let without = at(&Set { mix, ..set(v, c, 0.0) }, hz);
+                            assert!((with - without).abs() < 1.0, "{v:?} {c:?} {fc} mix {mix} {hz}: {with} {without}");
+                        }
+                    }
+                    // At a mix of 0 the top is the input the way up it went in.
+                    let x = sine(3000.0, 0.001, 20000);
+                    let y = through(&Set { clean_below: Some(fc), mix: 0.0, ..set(v, c, 0.0) }, &x);
+                    let follows: f64 = (10000..20000).map(|i| y[i][0] * x[i - LATENCY][0]).sum();
+                    assert!(follows > 0.0, "{v:?} {c:?} {fc}");
                 }
             }
         }

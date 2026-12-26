@@ -95,9 +95,13 @@ response of a speaker, which is most of what makes an amp sound like one.
   24 dB per octave, the utility's, passes the dry signal below it and the
   amp above, after `output_db`. The amp's highpasses turn its low end round
   near the crossover, a guitar voicing's by half a turn and more, so the dry
-  signal is turned as far first: through a polarity and up to two
-  first-order allpasses, fitted when the amp is made to the phase of the
-  amp's own filters over two octaves either side of the crossover. The two
+  signal is turned as far first, fitted when the amp is made to the phase of
+  the amp's own filters over two octaves either side of the crossover. The
+  fit is chosen among the turns of a highpass's lead: none, one first-order
+  allpass with the polarity flipped, or two allpasses, their corners under
+  four times the crossover. Each ends in phase high up, where the amp's own
+  highpasses have stopped turning it too, so the dry signal blended with the
+  amp above the crossover meets it as it would with no crossover. The two
   halves then sum flat: for every voicing through `matched`, `none`, `1x12`
   and `4x12`, with crossovers at 60, 100 and 200 Hz, a quiet tone comes out
   between the two halves' levels, within a dB, an octave either side. The
@@ -105,12 +109,18 @@ response of a speaker, which is most of what makes an amp sound like one.
   `bass_db` moves the amp's phase near the crossover a little. The fit is
   part of the device's signature, so an edit of a knob that changes it fades
   to the new amp, as a change of voicing does, rather than gliding; the
-  fourth review found the allpasses' state carried across another fit. Driven, a bass's low E at 41 Hz comes through within a dB of its
+  fourth review found the allpasses' state carried across another fit.
+  Driven, a bass's low E at 41 Hz comes through within a dB of its
   level, its harmonics from the amp over it. This is how a DI bass and its
   amp are blended, and an 808's sub kept clean under grit. `mix_percent`
-  then blends above the crossover only, so a mix of 50 sums flat too; at 0
-  the output is the input through the crossover, at its level at every
-  frequency but with its low end's phase turned, not bit for bit. Mixing the
+  then blends above the crossover only: from two octaves over it, at 1 and
+  at 3 kHz, a mix of 50 or 0 is within a dB of the same mix with no
+  crossover, for every voicing and cabinet above. At 0 the output is the
+  input through the crossover, at its level at every frequency and its top
+  the way up it went in, but with its low end's phase turned, not bit for
+  bit. The fifth review found a fit free to choose its polarity ending half
+  a turn round up top, which cut a mix of 50 by 6 dB at 3 kHz and turned a
+  mix of 0 upside down there. Mixing the
   whole dry signal under the crossover's sum instead cancelled it at the
   crossover, where the sum is half a turn round; the second review found it.
   The third found that without the dry signal turned, the halves met out of
