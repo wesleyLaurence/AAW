@@ -78,7 +78,9 @@ trial flips it can only find the polarity.
 
 - **The song as it plays.** Both tracks are rendered in one pass of the
   whole song (`aaw_engine::offline::stems`), their stems kept in memory
-  before the master's gain and end fade, which are the same in both. The
+  before the master's gain and end fade, which are the same in both, and
+  with mute and solo left out: they are how a person listens, so a muted
+  track, or one another's solo silences, is measured as it would sound. The
   chains are in it, so an equalizer's phase is measured with the track,
   and so is an `align` utility already there: a second run reads what is
   left, which is nothing, and changes nothing.
@@ -195,7 +197,7 @@ song: 1.8 s for BLITZ.
   rings copied on the audio thread, and the legacy fingerprint dropping
   every `delay_ms` at 0, a chorus's and a flanger's too, rather than a
   utility's alone; the ninth, a second delay mid-crossfade snapping to one
-  tap.
+  tap; the tenth, a track soloed or muted to listen reported silent.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.

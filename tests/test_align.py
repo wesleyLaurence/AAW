@@ -243,6 +243,14 @@ def test_unrelated_tracks_are_refused_and_left_alone(tmp_path):
     assert dry["clear"] is False and dry["measured"]["clarity"] < 2
     with pytest.raises(ValueError, match="both tracks"):
         daw("align", path, "one", "one")
-    daw("set", path, "tracks.two.mute", "true")
+    daw("set", path, "tracks.two.audio.0.active", "false")
     with pytest.raises(ValueError, match="two is silent"):
         daw("align", path, "one", "two")
+
+
+def test_mute_and_solo_are_listening_and_left_out(kit):
+    # Close soloed, room muted: each still measured as it would sound.
+    daw("set", kit, "tracks.close.solo", "true")
+    daw("set", kit, "tracks.room.mute", "true")
+    out = daw("align", kit, "close", "room")
+    assert out["measured"]["polarity"] == "inverted" and out["align"]["close"]["delay_ms"] == 3.438
