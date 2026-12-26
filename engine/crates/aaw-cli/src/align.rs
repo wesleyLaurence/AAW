@@ -19,6 +19,11 @@ pub const ID: &str = "align";
 /// The longest delay a utility holds, in ms.
 const MOST_MS: f64 = 100.0;
 
+/// The frames of offset left that are already as near as whole frames
+/// come: half a frame, and a quarter for how finely a lag is read. Within
+/// it the delays are kept, so a second run changes nothing.
+const SETTLED: f64 = 0.75;
+
 /// The size of correlation a polarity is read from: under it the two sum
 /// about as well either way, and B's polarity is left as it is.
 const POLARITY: f64 = 0.2;
@@ -102,6 +107,7 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     let polarity_clear = found.correlation.abs() >= POLARITY;
     let inverted = polarity_clear && found.correlation < 0.0;
     let lag_ms = found.lag / rate * 1000.0;
+    let moving_ms = if found.lag.abs() < SETTLED { 0.0 } else { lag_ms };
     // B is changed and A kept, so A stays lined up with what it was lined
     // up to before: B's delay less how far it trails now. When B would have
     // to be early, it holds nothing and A waits for it instead.
@@ -109,7 +115,7 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     // What each held back as the render played it: whole frames.
     let held_a = Held { delay_ms: whole(held_a.delay_ms), ..held_a };
     let held_b = Held { delay_ms: whole(held_b.delay_ms), ..held_b };
-    let wanted_b = held_b.delay_ms - lag_ms;
+    let wanted_b = held_b.delay_ms - moving_ms;
     let (delay_a, delay_b) = if wanted_b >= 0.0 { (held_a.delay_ms, whole(wanted_b)) } else { (whole(held_a.delay_ms - wanted_b), 0.0) };
     let flip = |i: Invert| match i {
         Invert::None => Invert::Both,

@@ -94,6 +94,20 @@ def test_align_holds_the_earlier_back_and_flips_the_other(kit, tmp_path):
     assert abs(again["measured"]["offset_frames"]) < 1
 
 
+def test_half_a_frame_apart_a_second_run_changes_nothing(tmp_path):
+    # 163.5 frames later, a fraction of a frame by the phase of each bin:
+    # the whole frame nearest is as near as align comes, and stays.
+    close = drums()
+    spectrum = np.fft.rfft(close)
+    shift = np.exp(-2j * np.pi * np.fft.rfftfreq(len(close)) * 163.5)
+    path = project(tmp_path, {"close": close, "room": np.fft.irfft(spectrum * shift, len(close))})
+    first = daw("align", path, "close", "room")
+    assert first["measured"]["offset_frames"] == pytest.approx(163.5, abs=0.15)
+    for _ in range(2):
+        again = daw("align", path, "close", "room")
+        assert not again["changed"] and abs(again["measured"]["offset_frames"]) < 0.75
+
+
 def test_the_one_that_leads_is_the_one_held_back(kit):
     # Lined up to the room, the close take leads it: the close one is held
     # back, and flipped, being b.

@@ -120,7 +120,10 @@ trial flips it can only find the polarity.
   at the song's rate, and align writes it to a thousandth of a millisecond,
   which rounds back to the same frame at any rate up to 192 kHz. Half a frame
   left over at 48 kHz is 10 µs, 2 dB down at 20 kHz in the sum of two
-  identical takes, and real takes differ more than that up there.
+  identical takes, and real takes differ more than that up there. Under
+  three quarters of a frame left, half a frame and a quarter for how finely
+  a lag is read, the delays are kept: two takes half a frame apart would
+  otherwise gain a frame on one run and give it back on the next.
 - **One undo step.** A utility added at index 0, or the fields of the one
   there, set in one `batch`, labelled "Align B to A", refused unless the
   song is the one measured, the `project_sha256` of the song read from
@@ -165,7 +168,9 @@ song: 1.8 s for BLITZ.
   up to them without a word, and that an `--expect` of the host's unsaved
   song stood in for the measured one: the note now names every track lined
   up before whenever either track moves, and `--expect` must be the song
-  measured.
+  measured. The fourth found lanes on a bypassed utility and a fraction of a
+  frame set by hand; the fifth, a pair half a frame apart that a second run
+  moved a frame, which the three quarters of a frame now keeps.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.
