@@ -248,6 +248,24 @@ def test_unrelated_tracks_are_refused_and_left_alone(tmp_path):
         daw("align", path, "one", "two")
 
 
+def test_a_device_of_ones_own_is_fed_as_it_would_sound_too(kit, tmp_path, monkeypatch):
+    # The room through a device of the person's own, the close one soloed:
+    # the device's cache is made from the song with the solo left out, the
+    # one a render of the song unsoloed finds; a solo would be another.
+    monkeypatch.setenv("AAW_WORKSPACE", str(tmp_path / "workspace"))
+    daw("plugin", "new", "Tilt EQ")
+    daw("effect", "add", kit, "tracks.room", "--type", "tilt-eq")
+    daw("set", kit, "tracks.close.solo", "true")
+    out = daw("align", kit, "close", "room", "--dry-run")
+    assert out["measured"]["polarity"] == "inverted" and out["measured"]["correlation"] < -0.9
+    caches = kit.parent / ".daw" / "devices"
+    made = sorted(caches.glob("*.wav"))
+    assert len(made) == 1
+    daw("set", kit, "tracks.close.solo", "false")
+    render(kit, tmp_path / "unsoloed")
+    assert sorted(caches.glob("*.wav")) == made
+
+
 def test_mute_and_solo_are_listening_and_left_out(kit):
     # Close soloed, room muted: each still measured as it would sound.
     daw("set", kit, "tracks.close.solo", "true")

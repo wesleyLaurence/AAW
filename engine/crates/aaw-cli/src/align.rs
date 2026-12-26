@@ -100,7 +100,9 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     }
     let (held_a, held_b) = (held(&p, &a)?, held(&p, &b)?);
     let directory = path.parent().unwrap_or(Path::new("."));
-    let settled = aaw_host::devices::settle(&p, directory, true)?;
+    // The devices' caches made from the song as stems renders it, mute and
+    // solo left out, so a device's input is as it would sound too.
+    let settled = aaw_host::devices::settle(&aaw_engine::offline::unmuted(&p), directory, true)?;
     let (rate, stems) = aaw_engine::offline::stems(&path, &[&a, &b], section, settled.caches)?;
     let rate = rate as f64;
     let found = measure(&mono(&stems[0]), &mono(&stems[1]), (max_ms / 1000.0 * rate).round().max(1.0) as usize).ok_or_else(|| {

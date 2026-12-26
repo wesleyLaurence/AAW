@@ -271,13 +271,9 @@ fn extent(p: &Project, section: Option<&str>) -> Result<(i64, Option<(i64, i64)>
     Ok((total, region))
 }
 
-/// The stems of `rows`, tracks, groups or returns by their IDs, as a render
-/// of the whole song or of `section` has them, before the master's gain and
-/// end fade, which are the same in every stem; in memory, nothing written.
-/// Mute and solo are left out, as a person's listening: a track muted, or
-/// silent by another's solo, has its stem as it would sound.
-pub fn stems(path: &Path, rows: &[&str], section: Option<&str>, devices: crate::custom::Caches) -> Result<(i64, Vec<Vec<Frame>>), String> {
-    let mut p: Project = aaw_model::load(path, true).map_err(|e| e.to_string())?;
+/// The song with every mute and solo cleared: what `stems` renders.
+pub fn unmuted(p: &Project) -> Project {
+    let mut p = p.clone();
     for t in &mut p.tracks {
         (t.mute, t.solo) = (false, false);
     }
@@ -287,6 +283,17 @@ pub fn stems(path: &Path, rows: &[&str], section: Option<&str>, devices: crate::
     for r in &mut p.returns {
         r.mute = false;
     }
+    p
+}
+
+/// The stems of `rows`, tracks, groups or returns by their IDs, as a render
+/// of the whole song or of `section` has them, before the master's gain and
+/// end fade, which are the same in every stem; in memory, nothing written.
+/// Mute and solo are left out, as a person's listening: a track muted, or
+/// silent by another's solo, has its stem as it would sound. `devices` are
+/// to be the caches of the song `unmuted` makes.
+pub fn stems(path: &Path, rows: &[&str], section: Option<&str>, devices: crate::custom::Caches) -> Result<(i64, Vec<Vec<Frame>>), String> {
+    let p = unmuted(&aaw_model::load(path, true).map_err(|e| e.to_string())?);
     let (_, region) = extent(&p, section)?;
     let directory = path.parent().unwrap_or(Path::new("."));
     let mut cache = Cache::default();
