@@ -332,8 +332,11 @@ fn coil(trip: usize, decay: f64, damping_hz: f64, rate: f64, length: usize) -> V
     out
 }
 
-/// A spring tank's two channels: two coils each, of seeded lengths near 30
-/// to 45 ms, with a hiss of a tenth of their energy, from 150 Hz to 5 kHz.
+/// A spring tank's two channels, as the middle and the side the width
+/// makes left and right of: two coils on each side, of seeded lengths near
+/// 30 to 45 ms, with a hiss of a tenth of their energy, from 150 Hz to 5 kHz.
+/// So at full width the left is its two coils, the right its own, and
+/// narrowed every coil sounds in the middle.
 fn spring(shape: &Shape) -> [Vec<f64>; 2] {
     let rate = shape.rate as f64;
     let length = (1.5 * shape.decay_seconds * rate).round_ties_even() as usize;
@@ -341,7 +344,7 @@ fn spring(shape: &Shape) -> [Vec<f64>; 2] {
     let mut noise = Noise::new(shape.seed);
     let mut lengths = Noise::new(shape.seed ^ 0x5350_5249_4E47);
     let mut c = 0;
-    [0; 2].map(|_| {
+    let [left, right] = [0; 2].map(|_| {
         let mut out = vec![0.0; length];
         for ms in [[29.0, 37.0], [33.0, 43.0]][c] {
             let ms: f64 = ms + 4.0 * (lengths.uniform() - 0.5);
@@ -360,7 +363,10 @@ fn spring(shape: &Shape) -> [Vec<f64>; 2] {
         }
         let out = filtered(&out, butter(2, 150.0, true, rate));
         filtered(&out, butter(2, damping, false, rate))
-    })
+    });
+    let middle = left.iter().zip(&right).map(|(l, r)| 0.5 * (l + r)).collect();
+    let side = left.iter().zip(&right).map(|(l, r)| 0.5 * (l - r)).collect();
+    [middle, side]
 }
 
 /// A gated reverb's two channels: noise lowpassed at the damping, rising
@@ -1007,6 +1013,21 @@ mod tests {
         assert!(ir.iter().all(|f| f[0].is_finite() && f[1].is_finite()));
         let last: f64 = ir[ir.len() - 4800..].iter().map(|f| f[0] * f[0]).sum();
         assert!(last < 1e-6, "{last}");
+    }
+
+    #[test]
+    fn a_narrow_spring_keeps_all_four_coils() {
+        // Mono, a spring is both sides' coils; the 43 ms one is the right's,
+        // and only its first echo is between 40.5 and 45.5 ms at 1 kHz.
+        let at = |width: f64, c: usize, from: f64, to: f64| {
+            let mut band = impulse_response(&Shape { space: ReverbSpace::Spring, decay_seconds: 2.0, predelay_ms: 0.0, width_percent: width, ..shape() });
+            Cascade::new(butter(4, 800.0, true, 48000.0)).process(&mut band);
+            Cascade::new(butter(4, 1250.0, false, 48000.0)).process(&mut band);
+            band[(from * 48.0) as usize..(to * 48.0) as usize].iter().map(|f| f[c] * f[c]).sum::<f64>() / (to - from)
+        };
+        assert!(at(0.0, 0, 40.5, 45.5) > 5.0 * at(0.0, 0, 46.0, 52.0));
+        // At full width it is the right's alone.
+        assert!(at(100.0, 1, 40.5, 45.5) > 5.0 * at(100.0, 0, 40.5, 45.5));
     }
 
     #[test]

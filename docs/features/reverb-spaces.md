@@ -135,6 +135,14 @@ costs what it did, by the response's length.
   chain delays at 1 kHz, the corner is in Hz, and the feedback makes up the
   lowpass's loss; before, the coil's 1 kHz came round at 40 ms and its
   spread at 96 kHz was 3.4 ms.
+- **A spring's coils made left and right, then given as middle and
+  side.** Every space's two channels are a middle and a side that the width
+  makes left and right of. The first version gave the spring's two pairs
+  of coils as those, so at full width both sides had all four and at
+  `width_percent` 0 the right's pair was gone. Now the left's pair and the
+  right's are summed and differenced first: at full width each side is its
+  own two coils, and narrowed all four sound in the middle (the third
+  review's finding; the test reads the 43 ms coil's first echo in each).
 - **Two columns in the app.** With `space`, a reverb has eight fields, one
   more than the shortest device panel holds in a column. Every effect with
   more than seven now lays them out in two, half in each, as the
