@@ -2744,6 +2744,7 @@ impl Delay {
 #[derive(Clone, Debug)]
 pub struct Reverb {
     pub id: Option<String>,
+    pub space: ReverbSpace,
     pub decay_seconds: f64,
     pub predelay_ms: f64,
     pub damping_hz: f64,
@@ -2752,6 +2753,47 @@ pub struct Reverb {
     pub mix_percent: f64,
     pub seed: i64,
     pub bypass: bool,
+}
+
+/// The kind of space a reverb's impulse response is made as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReverbSpace {
+    /// An even wash of noise that decays from its first 3 ms, as every
+    /// reverb was before the spaces.
+    Diffuse,
+    /// A hall: reflections spread over 80 ms, a tail that builds slowly and
+    /// lows that last longer.
+    Hall,
+    /// A room: dense reflections in its first 30 ms, strong against a tail
+    /// that starts at once.
+    Room,
+    /// A plate: no reflections, dense from the first frame, bright, its
+    /// lows shorter.
+    Plate,
+    /// A chamber: reflections over 45 ms, a tail darker than a hall's with
+    /// its middle lasting longest.
+    Chamber,
+    /// A spring: echoes of a round trip, each spread by dispersion, the highs
+    /// first, bandlimited.
+    Spring,
+    /// A gated reverb: dense noise held for the decay time, then cut.
+    Gated,
+}
+
+impl ReverbSpace {
+    pub const NAMES: [&'static str; 7] = ["diffuse", "hall", "room", "plate", "chamber", "spring", "gated"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReverbSpace::Diffuse => "diffuse",
+            ReverbSpace::Hall => "hall",
+            ReverbSpace::Room => "room",
+            ReverbSpace::Plate => "plate",
+            ReverbSpace::Chamber => "chamber",
+            ReverbSpace::Spring => "spring",
+            ReverbSpace::Gated => "gated",
+        }
+    }
 }
 
 /// The kind of compressor a `compressor` behaves as.
@@ -3547,7 +3589,7 @@ impl Effect {
             "rack" => &["type", "id", "name", "effects", "bypass"],
             "device" => &["type", "id", "name", "version", "fields", "bypass"],
             _ => &[
-                "type", "id", "decay_seconds", "predelay_ms", "damping_hz", "lowcut_hz",
+                "type", "id", "space", "decay_seconds", "predelay_ms", "damping_hz", "lowcut_hz",
                 "width_percent", "mix_percent", "seed", "bypass",
             ],
         };
@@ -4052,6 +4094,17 @@ impl Effect {
                 })()
             }
             _ => {
+                let space = f.opt(ctx, "space", ReverbSpace::Diffuse, |c, x| {
+                    v::literal_str(c, x, &ReverbSpace::NAMES).map(|m| match m {
+                        "hall" => ReverbSpace::Hall,
+                        "room" => ReverbSpace::Room,
+                        "plate" => ReverbSpace::Plate,
+                        "chamber" => ReverbSpace::Chamber,
+                        "spring" => ReverbSpace::Spring,
+                        "gated" => ReverbSpace::Gated,
+                        _ => ReverbSpace::Diffuse,
+                    })
+                });
                 let decay_seconds = float(ctx, "decay_seconds", 1.5, Bounds::ge_le("0.1", "12"));
                 let predelay_ms = float(ctx, "predelay_ms", 10.0, Bounds::ge_le("0", "250"));
                 let damping_hz = float(ctx, "damping_hz", 6000.0, Bounds::ge_le("500", "20000"));
@@ -4063,6 +4116,7 @@ impl Effect {
                 (|| {
                     Some(Effect::Reverb(Reverb {
                         id: id?,
+                        space: space?,
                         decay_seconds: decay_seconds?,
                         predelay_ms: predelay_ms?,
                         damping_hz: damping_hz?,
@@ -4176,6 +4230,7 @@ impl Effect {
                 o.opt("sidechain", opt_str(&e.sidechain));
             }
             Effect::Reverb(e) => {
+                o.str("space", e.space.as_str(), "diffuse");
                 o.float("decay_seconds", e.decay_seconds, 1.5);
                 o.float("predelay_ms", e.predelay_ms, 10.0);
                 o.float("damping_hz", e.damping_hz, 6000.0);

@@ -126,4 +126,18 @@ final class DeviceChainTests: XCTestCase {
         XCTAssertEqual(SynthPanel.width(columns: 5, effects: 1), 6 * column + 2 * strip + SynthPanel.gap)
         XCTAssertEqual(SynthPanel.width(columns: 5, effects: 3), 8 * column + 4 * strip + SynthPanel.gap)
     }
+
+    func testAnEffectsFieldsBreakIntoTwoColumnsWhenTheShortestPanelCannotHoldThem() {
+        // Seven rows fit the shortest panel: a reverb's eight, an amp's or a
+        // flanger's nine and a phaser's ten go in two.
+        XCTAssertNil(FieldColumns.split(7))
+        XCTAssertEqual(FieldColumns.split(8), 4)
+        XCTAssertEqual(FieldColumns.split(9), 5)
+        XCTAssertEqual(FieldColumns.split(10), 5)
+        for count in 0...14 {
+            let first = FieldColumns.split(count) ?? count
+            XCTAssertLessThanOrEqual(first, FieldColumns.rowsThatFit, "\(count)")
+            XCTAssertLessThanOrEqual(count - first, FieldColumns.rowsThatFit, "\(count)")
+        }
+    }
 }

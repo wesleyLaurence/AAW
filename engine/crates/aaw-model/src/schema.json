@@ -2404,6 +2404,20 @@
           "default": null,
           "title": "Id"
         },
+        "space": {
+          "default": "diffuse",
+          "enum": [
+            "diffuse",
+            "hall",
+            "room",
+            "plate",
+            "chamber",
+            "spring",
+            "gated"
+          ],
+          "title": "Space",
+          "type": "string"
+        },
         "decay_seconds": {
           "default": 1.5,
           "maximum": 12,

@@ -64,7 +64,7 @@ render with and without it and use `daw compare`.
 | `de_esser` | `frequency_hz` 2000–16000 (6000 unless given), `threshold_db` −60…0 (−30), `range_db` 0–24 (6), `mode` split/wide, `listen` ([de-esser.md](de-esser.md)) |
 | `gate` | `threshold_db` −60…0 (−40 unless given), `range_db` 0–80 (40), `attack_ms` 0–100 (0.5), `hold_ms` 0–2000 (20), `release_ms` 1–4000 (100), `hysteresis_db` 0–24 (3), `detector_highpass_hz` and `detector_lowpass_hz` 20–20000 or left out, `sidechain` ([gate.md](gate.md)) |
 | `delay` | `time_beats` (0–16, fractions allowed), `feedback_percent` 0–95, `lowcut_hz`, `highcut_hz`, `ping_pong`, `mix_percent` |
-| `reverb` | `decay_seconds` 0.1–12, `predelay_ms` 0–250, `damping_hz` 500–20000, `lowcut_hz` 20–2000, `width_percent`, `mix_percent`, `seed` |
+| `reverb` | `space` diffuse/hall/room/chamber/plate/spring/gated ([reverb-spaces.md](reverb-spaces.md)), `decay_seconds` 0.1–12, `predelay_ms` 0–250, `damping_hz` 500–20000, `lowcut_hz` 20–2000, `width_percent`, `mix_percent`, `seed` |
 | `chorus` | `rate_hz` 0.05–10, `depth_ms` 0–20, `delay_ms` 1–40, `mix_percent` (50 unless given) |
 | `tremolo` | an LFO (`rate_hz` 0.01–40 or `rate_beats` locked to the song's beats, `shape`, `phase_percent`, `stereo_phase_degrees`), `depth_percent` (50); at 180 degrees an auto-pan ([modulation.md](modulation.md)) |
 | `phaser` | the LFO, `low_hz` and `high_hz` (200 and 4000), `stages` 2–12 (4), `feedback_percent` ±95 (0), `mix_percent` (50) |
@@ -174,7 +174,12 @@ render with and without it and use `daw compare`.
   gives a wet signal of the same RMS. Tonal material varies with the tail's
   spectrum. The reverb adds no latency. Its noise comes from the Rust engine's
   own generator, so a tail has the decay, spectrum and energy of the same reverb
-  in a render made by the earlier Python engine, but not its samples.
+  in a render made by the earlier Python engine, but not its samples. That
+  is the `diffuse` space, unless `space` is given; since December 26, 2026 a
+  `hall`, `room`, `chamber` or `plate` is the same noise with its own onset,
+  decay at each frequency and early reflections, a `spring` two coils of
+  dispersed echoes for each channel and a `gated` one dense noise held for
+  `decay_seconds` and cut. See [reverb-spaces.md](reverb-spaces.md).
 - **chorus**: a stereo chorus, added October 4, 2026 with the Synth's last
   item. Each channel goes through a delay of `delay_ms` moved `depth_ms` either
   side by a sine at `rate_hz`, the right channel a quarter cycle behind the

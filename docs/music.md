@@ -223,6 +223,13 @@ mic's bleed between hits (threshold a few dB under the hits, a
 `detector_highpass_hz` over the kick's bleed), a pad keyed by a hat
 (`sidechain`) to pulse with it, or a reverb on a return keyed by the snare for
 gated reverb. Edit the clip instead where the bleed is in a few places.
+A reverb's `space` is its kind: go through `hall`, `room` and `plate` until
+one sets the part off; a `plate` sits in the track, on a vocal or a snare; a
+`room` (0.3 to 1 s) places a part in a real space; a `hall` (2 s and more) is
+big and smooth behind it; a `chamber` is warm and dense; a `spring` is ratty
+on a guitar or a dub; a `gated` one (0.2 to 0.5 s) is the 80s snare without a
+gate. `decay_seconds` is 1.5 unless given in every space, so set it for the
+space (`daw describe effects.reverb`). Have the person hear the choice.
 A band of an `eq` with `dynamic_db` cuts only while its frequencies are loud:
 a singer's harsh band only where they belt (a bell, `dynamic_db` −4 to −8,
 `threshold_db` a few dB under that band's belted peaks), or with the eq's

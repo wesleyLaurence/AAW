@@ -37,6 +37,8 @@ fn added(key: &'static str, default: Value) -> Added {
 /// their defaults. A field added to any model needs a new first entry here.
 fn legacy_fields() -> Vec<Vec<Added>> {
     vec![
+        // A reverb's space.
+        vec![added("space", Value::str("diffuse"))],
         // A compressor's character.
         vec![added("character", Value::str("clean"))],
         // An equalizer band's dynamics, and the equalizer's times and key
