@@ -414,8 +414,10 @@ pub const VELOCITY: &[Field] = &[
 /// controls; the window draws the effects inside it as their own panels.
 const RACK: &[Field] = &[];
 
-/// A utility's fields. `mono`, `mono_below_hz`, `invert` and `delay_ms`
-/// change the device's structure, so a playing song fades through them.
+/// A utility's fields. `mono`, `mono_below_hz` and `invert` change the
+/// device's structure, so a playing song fades through them; `delay_ms`
+/// crossfades within the device, and like them is not automated and is set
+/// when a drag ends.
 const UTILITY: &[Field] = &[
     number("gain_db", "Gain", -96.0, 24.0, 0.0, "dB"),
     number("pan", "Pan", -1.0, 1.0, 0.0, ""),

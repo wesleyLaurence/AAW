@@ -22,6 +22,11 @@ pub struct Utility {
     at: usize,
     /// The frames held back.
     delay: usize,
+    /// While a delay taken over from another is crossfaded to this one: the
+    /// other's frames and the crossfade's frames still to go.
+    from: Option<(usize, usize)>,
+    /// How long a crossfade from another delay takes, in frames.
+    crossfade: usize,
     invert: Invert,
     mono: bool,
     /// The crossover, when a frequency is given: the highpass on both
@@ -59,6 +64,8 @@ impl Utility {
             history: vec![[0.0; 2]; delay_frames(MOST_MS, rate) + 1],
             at: 0,
             delay: delay_frames(delay_ms, rate).min(delay_frames(MOST_MS, rate)),
+            from: None,
+            crossfade: delay_frames(CROSSFADE_MS, rate).max(1),
             invert,
             mono,
             // Another frequency is another signature, so the filters never
@@ -81,8 +88,20 @@ impl Utility {
             let mut f = x[i];
             let size = self.history.len();
             self.history[self.at] = f;
-            if self.delay > 0 {
-                f = self.history[(self.at + size - self.delay) % size];
+            let tap = |delay: usize| self.history[(self.at + size - delay) % size];
+            match &mut self.from {
+                Some((old, left)) => {
+                    // A raised cosine from the old tap to the new.
+                    let w = 0.5 - 0.5 * (std::f64::consts::PI * (1.0 - *left as f64 / self.crossfade as f64)).cos();
+                    let (was, now) = (tap(*old), tap(self.delay));
+                    f = [was[0] + w * (now[0] - was[0]), was[1] + w * (now[1] - was[1])];
+                    *left -= 1;
+                    if *left == 0 {
+                        self.from = None;
+                    }
+                }
+                None if self.delay > 0 => f = tap(self.delay),
+                None => {}
             }
             self.at = (self.at + 1) % size;
             match self.invert {
@@ -123,6 +142,12 @@ impl Utility {
         if self.history.len() == old.history.len() {
             self.history.copy_from_slice(&old.history);
             self.at = old.at;
+            // Another delay, or one still crossfading, crossfades from where
+            // the old one was heard.
+            let was = old.from.map_or(old.delay, |(from, _)| from);
+            if was != self.delay || old.from.is_some() {
+                self.from = Some((was, self.crossfade));
+            }
         }
         if let (Some(new), Some(was)) = (&mut self.crossover, &old.crossover) {
             new.0.take_over(&was.0);
@@ -136,6 +161,10 @@ impl Utility {
 
 /// The longest delay a utility holds, in ms.
 pub const MOST_MS: f64 = 100.0;
+
+/// How long a delay changed while the song plays crossfades, in ms, as the
+/// delay effect's time does.
+const CROSSFADE_MS: f64 = 20.0;
 
 /// The whole frames `delay_ms` holds back at `rate`, the nearest.
 pub fn delay_frames(delay_ms: f64, rate: f64) -> usize {
@@ -251,17 +280,28 @@ mod tests {
             u.process(&mut chunk[n..], clock());
         }
         assert!(y[120..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
-        // A new instance goes on from the old one's input, the same delay
-        // or another, from none: no silence while its delay fills.
-        for (was, now, frames) in [(1.0, 1.0, 48), (0.0, 2.0, 96), (2.0, 0.5, 24)] {
+        // A new instance goes on from the old one's input: the same delay at
+        // once, another crossfaded from the old one's tap over 20 ms, from
+        // none too, never silent while its delay fills.
+        for (was, now) in [(1.0, 1.0), (0.0, 2.0), (2.0, 0.5), (50.0, 60.0)] {
+            let (w, n) = (delay_frames(was, RATE), delay_frames(now, RATE));
             let mut old = delayed(was);
-            let mut first = x[..1000].to_vec();
-            old.process(&mut first, clock());
+            let mut first = x[..20000].to_vec();
+            for chunk in first.chunks_mut(4096) {
+                old.process(chunk, clock());
+            }
             let mut new = delayed(now);
             new.take_over(&old);
-            let mut rest = x[1000..2000].to_vec();
+            let mut rest = x[20000..24000].to_vec();
             new.process(&mut rest, clock());
-            assert_eq!(rest[0], [-x[1000 - frames][0], -x[1000 - frames][1]], "{was} to {now}");
+            let at = |i: usize, d: usize| [-x[20000 + i - d][0], -x[20000 + i - d][1]];
+            assert_eq!(rest[0], at(0, w), "{was} to {now}");
+            assert_eq!(rest[960], at(960, n), "{was} to {now}");
+            // In between, each frame between the two taps' frames.
+            for (i, f) in rest[..960].iter().enumerate() {
+                let (a, b) = (at(i, w)[0], at(i, n)[0]);
+                assert!(f[0] >= a.min(b) - 1e-12 && f[0] <= a.max(b) + 1e-12, "{was} to {now} at {i}");
+            }
         }
         assert_eq!(delay_frames(0.0, RATE), 0);
         assert_eq!(delay_frames(100.0, 96000.0), 9600);

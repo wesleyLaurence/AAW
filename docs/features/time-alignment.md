@@ -126,9 +126,13 @@ trial flips it can only find the polarity.
   otherwise gain a frame on one run and give it back on the next.
 - **A delay changed while the song plays.** Every utility keeps the last
   100 ms of its input, a delay or none, which it leaves out of its output
-  at 0. A changed delay is a new device crossfaded in, as a polarity flip
-  is, and the new one starts from the old one's input: it plays what came
-  before at once, rather than silence until its delay has filled.
+  at 0. The delay is not part of the utility's signature, so a changed one
+  keeps the song's structure: the new utility takes over the old one's
+  input and crossfades from the old delay's tap to its own over 20 ms, as
+  the delay effect's time does, with no silence while it fills. A utility
+  added, switched on, or with its polarity or mono changed is another
+  device: the song fades through silence, as for any such edit, and a delay
+  in it starts afresh, silent for its length on that track.
 - **One undo step.** A utility added at index 0, or the fields of the one
   there, set in one `batch`, labelled "Align B to A", refused unless the
   song is the one measured, the `project_sha256` of the song read from
@@ -177,7 +181,9 @@ song: 1.8 s for BLITZ.
   frame set by hand; the fifth, a pair half a frame apart that a second run
   moved a frame, which the three quarters of a frame now keeps; the sixth, a
   delay changed while playing that fell silent until it filled, and a lane
-  naming the utility by its place in the chain.
+  naming the utility by its place in the chain; the seventh, that the engine
+  hands a device's state on only to one of the same signature, which the
+  delay was part of, so the input kept was never handed on.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.

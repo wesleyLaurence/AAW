@@ -226,12 +226,10 @@ impl Plan {
                 latency = exciter::LATENCY;
                 hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
             }
-            // A polarity flip, a sum to mono or a delay is a jump, so a change
-            // of one fades through rather than gliding.
-            Effect::Utility(u) => {
-                let delay = crate::utility::delay_frames(u.delay_ms, rate as f64);
-                hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits), delay))
-            }
+            // A polarity flip or a sum to mono is a jump, so a change of either
+            // fades through rather than gliding. A delay is not part of it: a
+            // new one crossfades from the old one's tap, from the input both keep.
+            Effect::Utility(u) => hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
             Effect::Analyzer(_) => hash("analyzer"),
             // A rack is laid out into its effects before any plan is made.
             Effect::Rack(_) => hash("rack"),
@@ -740,6 +738,26 @@ impl Unit {
 #[cfg(test)]
 mod offline_tests {
     use super::*;
+
+    #[test]
+    fn a_utilitys_delay_is_not_its_signature_so_a_new_one_takes_over_its_input() {
+        let plan = |delay_ms: f64| {
+            let e = aaw_model::Effect::Utility(aaw_model::Utility {
+                id: None,
+                gain_db: 0.0,
+                pan: 0.0,
+                width_percent: 100.0,
+                mono: false,
+                mono_below_hz: None,
+                invert: aaw_model::Invert::None,
+                delay_ms,
+                bypass: false,
+            });
+            Plan::new(&e, BTreeMap::new(), 48000, &aaw_model::TempoMap::constant(120.0), &mut Kernels::default())
+        };
+        assert_eq!(plan(0.0).signature, plan(3.4).signature);
+        assert_eq!(plan(3.4).signature, plan(60.0).signature);
+    }
 
     #[test]
     fn an_offline_device_plays_its_cache_by_the_timeline_and_passes_through_without_one() {
