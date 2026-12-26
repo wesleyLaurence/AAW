@@ -102,7 +102,10 @@ response of a speaker, which is most of what makes an amp sound like one.
   and `4x12`, with crossovers at 60, 100 and 200 Hz, a quiet tone comes out
   between the two halves' levels, within a dB, an octave either side. The
   fit takes the tone knobs as they are at the start of the song; a lane on
-  `bass_db` moves the amp's phase near the crossover a little. Driven, a bass's low E at 41 Hz comes through within a dB of its
+  `bass_db` moves the amp's phase near the crossover a little. The fit is
+  part of the device's signature, so an edit of a knob that changes it fades
+  to the new amp, as a change of voicing does, rather than gliding; the
+  fourth review found the allpasses' state carried across another fit. Driven, a bass's low E at 41 Hz comes through within a dB of its
   level, its harmonics from the amp over it. This is how a DI bass and its
   amp are blended, and an 808's sub kept clean under grit. `mix_percent`
   then blends above the crossover only, so a mix of 50 sums flat too; at 0

@@ -289,6 +289,72 @@ impl Stage {
     }
 }
 
+/// An amp's filters and stages at `factor` times the song's rate: the
+/// highpass before the stages, the stages, the knobs' bands, the voicing's
+/// tone and the cabinet's as one state-variable filter, and the cabinet's
+/// gain in dB.
+fn parts(voicing: AmpVoicing, cabinet_choice: AmpCabinet, knobs: [Param; 3], rate: f64, factor: usize) -> (Pole, Vec<Stage>, Svf, f64) {
+    let v = voice(voicing);
+    let over_rate = rate * factor as f64;
+    let stages: Vec<Stage> = v
+        .stages
+        .iter()
+        .map(|s| Stage {
+            gain: amplitude(s.gain_db),
+            bias: s.bias,
+            rest: s.bias.tanh(),
+            highpass: Pole::new(s.highpass_hz, over_rate),
+            lowpass: Pole::new(s.lowpass_hz, over_rate),
+        })
+        .collect();
+    // The knobs, then the voicing's tone, then the cabinet.
+    let [bass, mid, treble] = knobs;
+    let mut bands: Vec<(BandShape, usize)> = vec![(BandShape::LowShelf, 1), (BandShape::Bell, 1), (BandShape::HighShelf, 1)];
+    let mut params = vec![
+        Param::fixed(v.knobs[0]),
+        bass,
+        Param::fixed(0.71),
+        Param::fixed(v.knobs[1]),
+        mid,
+        Param::fixed(0.7),
+        Param::fixed(v.knobs[2]),
+        treble,
+        Param::fixed(0.71),
+    ];
+    let (box_bands, box_trim) = cabinet(cabinet_choice.resolved(voicing));
+    for &(shape, hz, db, q, sections) in v.tone.iter().chain(box_bands) {
+        bands.push((shape, sections));
+        params.extend([Param::fixed(hz), Param::fixed(db), Param::fixed(q)]);
+    }
+    (Pole::new(v.input_hz, over_rate), stages, Svf::new(Shape::Eq { bands }, params, rate), box_trim)
+}
+
+/// What turns the dry signal to meet the amp near a crossover at `hz`,
+/// fitted to the amp's filters as a quiet signal meets them: the stages are
+/// straight lines there, and their turns of the signal cancel.
+fn alignment_of(hz: f64, rate: f64, factor: usize, before: &Pole, stages: &[Stage], tone: &mut Svf) -> (f64, Vec<Allpass>) {
+    let over_rate = rate * factor as f64;
+    aligned(hz, rate, |f| {
+        let z1 = Complex64::from_polar(1.0, -2.0 * PI * f / over_rate);
+        let highpass = |p: &Pole| (1.0 - z1) * p.a / (1.0 - z1 * p.a);
+        let lowpass = |p: &Pole| Complex64::new(1.0 - p.a, 0.0) / (1.0 - z1 * p.a);
+        let filters = stages.iter().fold(highpass(before), |h, s| h * highpass(&s.highpass) * lowpass(&s.lowpass));
+        filters * tone.response(f)
+    })
+}
+
+/// The polarity and the allpasses' coefficients an amp with a crossover at
+/// `clean_below_hz` turns its dry signal through, as bits: part of its
+/// signature, so that a change of them, as a knob's moves them, fades to
+/// the new amp rather than carrying the allpasses' state across.
+pub fn alignment(voicing: AmpVoicing, cabinet_choice: AmpCabinet, clean_below_hz: Option<f64>, knobs: [Param; 3], rate: f64) -> Vec<u64> {
+    let Some(hz) = clean_below_hz else { return Vec::new() };
+    let factor = voice(voicing).factor;
+    let (before, stages, mut tone, _) = parts(voicing, cabinet_choice, knobs, rate, factor);
+    let (sign, passes) = alignment_of(hz, rate, factor, &before, &stages, &mut tone);
+    std::iter::once(sign.to_bits()).chain(passes.iter().map(|a| a.c.to_bits())).collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct Amp {
     factor: usize,
@@ -358,41 +424,11 @@ impl Amp {
         max_block: usize,
         factor: usize,
     ) -> Amp {
-        let v = voice(voicing);
-        let over_rate = rate * factor as f64;
-        let stages: Vec<Stage> = v
-            .stages
-            .iter()
-            .map(|s| Stage {
-                gain: amplitude(s.gain_db),
-                bias: s.bias,
-                rest: s.bias.tanh(),
-                highpass: Pole::new(s.highpass_hz, over_rate),
-                lowpass: Pole::new(s.lowpass_hz, over_rate),
-            })
-            .collect();
+        let (before, stages, mut tone, box_trim) = parts(voicing, cabinet_choice, knobs, rate, factor);
         let sign = if stages.len() % 2 == 1 { -1.0 } else { 1.0 };
-        // The knobs, then the voicing's tone, then the cabinet.
-        let [bass, mid, treble] = knobs;
-        let mut bands: Vec<(BandShape, usize)> = vec![(BandShape::LowShelf, 1), (BandShape::Bell, 1), (BandShape::HighShelf, 1)];
-        let mut params = vec![
-            Param::fixed(v.knobs[0]),
-            bass,
-            Param::fixed(0.71),
-            Param::fixed(v.knobs[1]),
-            mid,
-            Param::fixed(0.7),
-            Param::fixed(v.knobs[2]),
-            treble,
-            Param::fixed(0.71),
-        ];
-        let (box_bands, box_trim) = cabinet(cabinet_choice.resolved(voicing));
-        for &(shape, hz, db, q, sections) in v.tone.iter().chain(box_bands) {
-            bands.push((shape, sections));
-            params.extend([Param::fixed(hz), Param::fixed(db), Param::fixed(q)]);
-        }
+        let align = clean_below_hz.map_or((1.0, Vec::new()), |hz| alignment_of(hz, rate, factor, &before, &stages, &mut tone));
         let (up, down) = kernels(factor);
-        let mut amp = Amp {
+        Amp {
             factor,
             up,
             down,
@@ -400,36 +436,21 @@ impl Amp {
             dry: vec![[0.0; 2]; (LATENCY + 1).next_power_of_two()],
             over: vec![[0.0; 2]; (2 * HALF * factor + factor).next_power_of_two()],
             frames: 0,
-            before: Pole::new(v.input_hz, over_rate),
+            before,
             stages,
             sign,
-            tone: Svf::new(Shape::Eq { bands }, params, rate),
+            tone,
             box_gain: amplitude(box_trim),
             // Another frequency is another signature, so the filters never
             // cross over from ones with other coefficients.
             crossover: clean_below_hz.map(|hz| (Cascade::new(linkwitz_riley(hz, true, rate)), Cascade::new(linkwitz_riley(hz, false, rate)))),
-            align: (1.0, Vec::new()),
+            align,
             gain,
             output,
             mix,
             values: [0; 3].map(|_| vec![0.0; max_block]),
             wet: vec![[0.0; 2]; max_block],
-        };
-        if let Some(hz) = clean_below_hz {
-            let over_rate = rate * factor as f64;
-            let mut tone = amp.tone.clone();
-            let (before, stages) = (amp.before, amp.stages.clone());
-            amp.align = aligned(hz, rate, |f| {
-                // The amp's filters as a quiet signal meets them: the stages
-                // are straight lines there, and their turns cancel.
-                let z1 = Complex64::from_polar(1.0, -2.0 * PI * f / over_rate);
-                let highpass = |p: &Pole| (1.0 - z1) * p.a / (1.0 - z1 * p.a);
-                let lowpass = |p: &Pole| Complex64::new(1.0 - p.a, 0.0) / (1.0 - z1 * p.a);
-                let filters = stages.iter().fold(highpass(&before), |h, s| h * highpass(&s.highpass) * lowpass(&s.lowpass));
-                filters * tone.response(f)
-            });
         }
-        amp
     }
 
     /// Takes a driven frame in and gives the frame `LATENCY` before it
@@ -538,7 +559,9 @@ impl Amp {
             high.take_over(was_high);
             low.take_over(was_low);
         }
-        if self.align.1.len() == old.align.1.len() {
+        // The same alignment, as the signature makes it: its allpasses ring on.
+        let same = |a: &(f64, Vec<Allpass>), b: &(f64, Vec<Allpass>)| a.0 == b.0 && a.1.len() == b.1.len() && a.1.iter().zip(&b.1).all(|(x, y)| x.c == y.c);
+        if same(&self.align, &old.align) {
             for (new, was) in self.align.1.iter_mut().zip(&old.align.1) {
                 (new.x1, new.y1) = (was.x1, was.y1);
             }

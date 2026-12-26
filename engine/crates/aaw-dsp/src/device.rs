@@ -213,7 +213,12 @@ impl Plan {
             Effect::Overdrive(_) => hash("overdrive"),
             Effect::Amp(a) => {
                 latency = amp::LATENCY;
-                hash(("amp", a.voicing, a.cabinet.resolved(a.voicing), a.clean_below_hz.map(f64::to_bits)))
+                // With a crossover, the dry signal's alignment is fitted to
+                // the knobs: a change of it fades through.
+                let knob = |name: &str, value: f64| Param::new(value, lanes.get(name));
+                let knobs = [knob("bass_db", a.bass_db), knob("mid_db", a.mid_db), knob("treble_db", a.treble_db)];
+                let align = amp::alignment(a.voicing, a.cabinet, a.clean_below_hz, knobs, rate as f64);
+                hash(("amp", a.voicing, a.cabinet.resolved(a.voicing), a.clean_below_hz.map(f64::to_bits), align))
             }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding.
@@ -921,5 +926,47 @@ mod dynamic_eq_tests {
         whole(&mut u, &x, None);
         let r = u.reduction().expect("a dynamic eq reports").whole;
         assert!(r.max > 5.0 && r.max <= 8.0, "{}", r.max);
+    }
+}
+
+#[cfg(test)]
+mod amp_tests {
+    use super::*;
+    use aaw_model::{Amp as AmpEffect, AmpCabinet, AmpVoicing, TempoMap};
+
+    fn signature(bass_db: f64, clean_below_hz: Option<f64>) -> u64 {
+        let effect = Effect::Amp(AmpEffect {
+            id: None,
+            voicing: AmpVoicing::Crunch,
+            gain_db: 12.0,
+            bass_db,
+            mid_db: 0.0,
+            treble_db: 0.0,
+            cabinet: AmpCabinet::Matched,
+            clean_below_hz,
+            output_db: 0.0,
+            mix_percent: 100.0,
+            bypass: false,
+        });
+        let plan = Plan::new(&effect, BTreeMap::new(), 48000, &TempoMap::constant(120.0), &mut Kernels::default());
+        assert_eq!(plan.latency, crate::amp::LATENCY);
+        plan.signature
+    }
+
+    #[test]
+    fn a_knob_glides_and_with_a_crossover_a_new_alignment_fades_through() {
+        // Without a crossover a knob is a knob: the amp takes over and glides.
+        assert_eq!(signature(0.0, None), signature(10.0, None));
+        // With one, the dry signal's alignment is fitted to the knobs, and an
+        // amp turned another way is another device, which the program fades to.
+        let knobs = |bass: f64| [Param::fixed(bass), Param::fixed(0.0), Param::fixed(0.0)];
+        let (flat, boosted) = (
+            crate::amp::alignment(AmpVoicing::Crunch, AmpCabinet::Matched, Some(100.0), knobs(0.0), 48000.0),
+            crate::amp::alignment(AmpVoicing::Crunch, AmpCabinet::Matched, Some(100.0), knobs(10.0), 48000.0),
+        );
+        assert_ne!(flat, boosted);
+        assert_ne!(signature(0.0, Some(100.0)), signature(10.0, Some(100.0)));
+        // The same knobs fit the same alignment.
+        assert_eq!(signature(10.0, Some(100.0)), signature(10.0, Some(100.0)));
     }
 }
