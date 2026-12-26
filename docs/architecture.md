@@ -735,7 +735,7 @@ latency, a true peak held, the clipper's ceiling, knee and latency, the de-esser
 shelf and range, the gate's attack, hold, release, hysteresis and key, a dynamic
 eq band's movement and key, the overdrive's
 curve and tone, the amp's gain, cabinets, folding and latency, the exciter's harmonics, level independence and band, delay echo timing, reverb
-decay and seeding, block-partition invariance,
+decay and seeding, each reverb space's onset, reflections, decay at each frequency, hold and echoes, block-partition invariance,
 sidechain ducking and preview/stem equivalence. Routing tests cover pre/post-fader
 sends, mute/solo, return stems and previews and section tails. Automation tests
 cover envelope semantics, constant lanes rendering exactly as static values, sweeps and ramps,

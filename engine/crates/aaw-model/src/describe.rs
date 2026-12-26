@@ -245,6 +245,7 @@ const DELAY: &[Field] = &[
 ];
 
 const REVERB: &[Field] = &[
+    choice("space", "Space", &crate::schema::ReverbSpace::NAMES, Initial::Text("diffuse")),
     structural(log(number("decay_seconds", "Decay", 0.1, 12.0, 1.5, "s"))),
     structural(number("predelay_ms", "Predelay", 0.0, 250.0, 10.0, "ms")),
     structural(log(number("damping_hz", "Damping", 500.0, 20000.0, 6000.0, "Hz"))),

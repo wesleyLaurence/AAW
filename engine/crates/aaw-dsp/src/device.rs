@@ -76,7 +76,7 @@ pub enum Made {
 #[derive(Default)]
 pub struct Kernels {
     generation: u64,
-    kernels: HashMap<[u64; 7], (u64, Arc<Kernel>)>,
+    kernels: HashMap<[u64; 8], (u64, Arc<Kernel>)>,
 }
 
 impl Kernels {
@@ -195,6 +195,7 @@ impl Plan {
             }
             Effect::Reverb(r) => {
                 let shape = Shape {
+                    space: r.space,
                     decay_seconds: r.decay_seconds,
                     predelay_ms: r.predelay_ms,
                     damping_hz: r.damping_hz,

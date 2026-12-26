@@ -218,8 +218,9 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
 - An LFO on any effect's field; a chorus in beats; a rotary speaker and a
   ring modulator; an equal-power auto-pan if the tremolo's linear one is
   heard as a dip in the middle ([modulation](features/modulation.md)).
-- Reverb types (plate, room, hall, chamber, spring, gated) and an impulse
-  response read from a file, which an amp's cabinet could load too.
+- A reverb's impulse response read from a file, which an amp's cabinet
+  could load too; a modulated tail; a space's own default decay
+  ([reverb spaces](features/reverb-spaces.md)).
 - An exciter's frequency as a lane, if a part needs it to move
   ([the exciter](features/exciter.md)).
 - An amp's power stage with sag, a presence knob, a tone stack whose knobs

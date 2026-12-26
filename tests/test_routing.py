@@ -99,6 +99,39 @@ def test_reverb_level_is_energy_normalized(tmp_path):
     assert level_db(y[3 * SR :]) == pytest.approx(level_db(x[3 * SR :]), abs=0.5)
 
 
+def test_reverb_spaces_have_their_own_responses(tmp_path):
+    """A space shapes the response: a hall builds, a room answers at once with
+    reflections, a plate keeps less low end, a gated one stops after its hold,
+    a spring's first echo waits for its trip; each keeps the energy, and a song
+    without one renders as before."""
+    x = impulse(4)
+
+    def response(space, **fields):
+        y, _ = run_chain(tmp_path / f"{space}-{len(fields)}", [reverb(space=space, predelay_ms=0, **fields)], x)
+        return y[:, 0]
+
+    def share(y, ms):
+        return np.sum(y[: int(ms * SR / 1000)] ** 2) / np.sum(y**2)
+
+    hall, room, plate = response("hall"), response("room", decay_seconds=0.8), response("plate", decay_seconds=2)
+    assert share(room, 30) > 0.4 > 0.003 > share(hall, 10)
+    assert decay_time(hall, 100, 200) > 1.15 * decay_time(hall, 700, 1400)
+    assert decay_time(plate, 100, 200) < 0.8 * decay_time(plate, 700, 1400)
+    for y in (hall, room, plate):
+        assert np.sum(y**2) == pytest.approx(0.25, rel=1e-4)
+    gated = response("gated", decay_seconds=0.3)
+    assert np.max(abs(gated[int(0.32 * SR) :])) < 1e-9
+    assert np.max(abs(gated[int(0.25 * SR) : int(0.3 * SR)])) > 0.05 * np.max(abs(gated))
+    spring = response("spring")
+    assert share(spring, 25) < 0.05
+    # Unless given, the space is diffuse, as every reverb was.
+    plain, _ = run_chain(tmp_path / "plain", [reverb()], x)
+    diffuse, _ = run_chain(tmp_path / "diffuse", [reverb(space="diffuse")], x)
+    assert np.array_equal(plain, diffuse)
+    with pytest.raises(ValueError, match="space"):
+        run_chain(tmp_path / "bad", [reverb(space="cathedral")], x)
+
+
 def test_reverb_lowcut_removes_low_end(tmp_path):
     t = np.arange(3 * SR) / SR
     x = np.column_stack([0.3 * np.sin(2 * np.pi * 60 * t)] * 2)
