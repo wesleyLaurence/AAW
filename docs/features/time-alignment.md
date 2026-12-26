@@ -112,7 +112,10 @@ trial flips it can only find the polarity.
   `align` utility is heard as nothing, as the render skips it: it counts as
   no delay and no flip, and is written whole and switched on when the two
   need it, or left as it is when they do not; one bypassed with gain, pan,
-  width or mono of its own is refused, as switching it on would sound them.
+  width, mono or lanes of its own is refused, as switching it on would
+  sound them. What a utility holds back is counted as the render plays it,
+  in whole frames, so a delay set by hand to a fraction of one counts as
+  the frames it plays.
 - **The delay in whole frames.** `delay_ms` is rounded to the nearest frame
   at the song's rate, and align writes it to a thousandth of a millisecond,
   which rounds back to the same frame at any rate up to 192 kHz. Half a frame

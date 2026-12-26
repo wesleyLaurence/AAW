@@ -36,10 +36,21 @@ fn held(p: &Project, track: &str) -> Result<Held> {
     let t = p.tracks.iter().find(|t| t.id == track).expect("a track found by its id");
     match t.effects.iter().find(|e| e.id() == Some(ID)) {
         None => Ok(Held { exists: false, bypassed: false, delay_ms: 0.0, invert: Invert::None }),
-        // Switched on, a bypassed one's other fields would sound too.
-        Some(Effect::Utility(u)) if u.bypass && (u.gain_db != 0.0 || u.pan != 0.0 || u.width_percent != 100.0 || u.mono || u.mono_below_hz.is_some()) => Err(format!(
-            "tracks.{track}.effects.{ID} is bypassed with gain, pan, width or mono of its own, which switching it on would sound: switch it on, or give it another id"
-        )),
+        // Switched on, a bypassed one's other fields, and its lanes, would
+        // sound too.
+        Some(Effect::Utility(u))
+            if u.bypass
+                && (u.gain_db != 0.0
+                    || u.pan != 0.0
+                    || u.width_percent != 100.0
+                    || u.mono
+                    || u.mono_below_hz.is_some()
+                    || t.automation.iter().any(|l| l.param.starts_with(&format!("effects.{ID}.")))) =>
+        {
+            Err(format!(
+                "tracks.{track}.effects.{ID} is bypassed with gain, pan, width, mono or lanes of its own, which switching it on would sound: switch it on, or give it another id"
+            ))
+        }
         Some(Effect::Utility(u)) if u.bypass => Ok(Held { exists: true, bypassed: true, delay_ms: 0.0, invert: Invert::None }),
         Some(Effect::Utility(u)) if matches!(u.invert, Invert::None | Invert::Both) => {
             Ok(Held { exists: true, bypassed: false, delay_ms: u.delay_ms, invert: u.invert })
@@ -95,6 +106,9 @@ pub fn run(cli: &Cli, project: &Song, a: &str, b: &str, section: Option<&str>, m
     // up to before: B's delay less how far it trails now. When B would have
     // to be early, it holds nothing and A waits for it instead.
     let whole = |ms: f64| round(delay_frames(ms, rate) as f64 / rate * 1000.0, 3);
+    // What each held back as the render played it: whole frames.
+    let held_a = Held { delay_ms: whole(held_a.delay_ms), ..held_a };
+    let held_b = Held { delay_ms: whole(held_b.delay_ms), ..held_b };
     let wanted_b = held_b.delay_ms - lag_ms;
     let (delay_a, delay_b) = if wanted_b >= 0.0 { (held_a.delay_ms, whole(wanted_b)) } else { (whole(held_a.delay_ms - wanted_b), 0.0) };
     let flip = |i: Invert| match i {

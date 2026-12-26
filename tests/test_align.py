@@ -190,6 +190,20 @@ def test_a_bypassed_utility_of_its_own_settings_is_not_switched_on(kit):
     with pytest.raises(ValueError, match="bypassed with gain"):
         daw("align", kit, "close", "room")
     assert daw("get", kit, "tracks.close.effects") == []
+    # At its defaults, but with a lane of its own.
+    daw("set", kit, "tracks.room.effects.align.gain_db", 0)
+    daw("lane", "set", kit, "tracks.room", "effects.align.gain_db", '[{"at": 0, "value": 0}, {"at": 8, "value": -12}]')
+    with pytest.raises(ValueError, match="lanes of its own"):
+        daw("align", kit, "close", "room")
+
+
+def test_a_delay_set_by_hand_counts_as_the_whole_frames_it_plays(kit):
+    # 0.01 ms plays as no frame at all: the room's delay is worked out from 0.
+    daw("effect", "add", kit, "tracks.room", "--type", "utility", "--id", "align")
+    daw("set", kit, "tracks.room.effects.align.delay_ms", 0.01)
+    out = daw("align", kit, "room", "close")
+    assert out["align"]["room"]["delay_ms"] == 0.0
+    assert out["align"]["close"]["delay_ms"] == 3.438
 
 
 def test_an_edit_is_refused_unless_the_song_is_the_one_expected(kit):
