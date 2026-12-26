@@ -209,6 +209,11 @@ def test_a_bypassed_utility_of_its_own_settings_is_not_switched_on(kit):
     daw("lane", "set", kit, "tracks.room", "effects.align.gain_db", '[{"at": 0, "value": 0}, {"at": 8, "value": -12}]')
     with pytest.raises(ValueError, match="lanes of its own"):
         daw("align", kit, "close", "room")
+    # The lane by the utility's place in the chain.
+    daw("lane", "remove", kit, "tracks.room", "effects.align.gain_db")
+    daw("lane", "set", kit, "tracks.room", "effects.0.gain_db", '[{"at": 0, "value": 0}, {"at": 8, "value": -12}]')
+    with pytest.raises(ValueError, match="lanes of its own"):
+        daw("align", kit, "close", "room")
 
 
 def test_a_delay_set_by_hand_counts_as_the_whole_frames_it_plays(kit):

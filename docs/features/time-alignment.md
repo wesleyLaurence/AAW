@@ -124,6 +124,11 @@ trial flips it can only find the polarity.
   three quarters of a frame left, half a frame and a quarter for how finely
   a lag is read, the delays are kept: two takes half a frame apart would
   otherwise gain a frame on one run and give it back on the next.
+- **A delay changed while the song plays.** Every utility keeps the last
+  100 ms of its input, a delay or none, which it leaves out of its output
+  at 0. A changed delay is a new device crossfaded in, as a polarity flip
+  is, and the new one starts from the old one's input: it plays what came
+  before at once, rather than silence until its delay has filled.
 - **One undo step.** A utility added at index 0, or the fields of the one
   there, set in one `batch`, labelled "Align B to A", refused unless the
   song is the one measured, the `project_sha256` of the song read from
@@ -170,7 +175,9 @@ song: 1.8 s for BLITZ.
   up before whenever either track moves, and `--expect` must be the song
   measured. The fourth found lanes on a bypassed utility and a fraction of a
   frame set by hand; the fifth, a pair half a frame apart that a second run
-  moved a frame, which the three quarters of a frame now keeps.
+  moved a frame, which the three quarters of a frame now keeps; the sixth, a
+  delay changed while playing that fell silent until it filled, and a lane
+  naming the utility by its place in the chain.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.

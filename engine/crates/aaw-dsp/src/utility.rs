@@ -15,10 +15,13 @@ use aaw_model::Invert;
 
 #[derive(Clone, Debug)]
 pub struct Utility {
-    /// The frames held back, a ring of them, and where it is read and
-    /// written; empty without a delay.
-    delay: Vec<Frame>,
+    /// The last `MOST_MS` of input, a ring of it, and where the next frame
+    /// is written: kept with or without a delay, so a new delay played from
+    /// a crossfade starts with what came before rather than silence.
+    history: Vec<Frame>,
     at: usize,
+    /// The frames held back.
+    delay: usize,
     invert: Invert,
     mono: bool,
     /// The crossover, when a frequency is given: the highpass on both
@@ -53,8 +56,9 @@ impl Utility {
     #[allow(clippy::too_many_arguments)]
     pub fn new(invert: Invert, mono: bool, mono_below_hz: Option<f64>, delay_ms: f64, gain: Knob, pan: Knob, width: Knob, rate: f64, max_block: usize) -> Utility {
         Utility {
-            delay: vec![[0.0; 2]; delay_frames(delay_ms, rate)],
+            history: vec![[0.0; 2]; delay_frames(MOST_MS, rate) + 1],
             at: 0,
+            delay: delay_frames(delay_ms, rate).min(delay_frames(MOST_MS, rate)),
             invert,
             mono,
             // Another frequency is another signature, so the filters never
@@ -75,10 +79,12 @@ impl Utility {
         self.width.fill(clock.frame, clock.step, &mut widths[..n]);
         for i in 0..n {
             let mut f = x[i];
-            if !self.delay.is_empty() {
-                f = std::mem::replace(&mut self.delay[self.at], f);
-                self.at = (self.at + 1) % self.delay.len();
+            let size = self.history.len();
+            self.history[self.at] = f;
+            if self.delay > 0 {
+                f = self.history[(self.at + size - self.delay) % size];
             }
+            self.at = (self.at + 1) % size;
             match self.invert {
                 Invert::None => {}
                 Invert::Left => f[0] = -f[0],
@@ -114,8 +120,8 @@ impl Utility {
     /// Continues from `old`: the crossover keeps its state and the knobs
     /// glide to their own values.
     pub fn take_over(&mut self, old: &Utility) {
-        if self.delay.len() == old.delay.len() {
-            self.delay.copy_from_slice(&old.delay);
+        if self.history.len() == old.history.len() {
+            self.history.copy_from_slice(&old.history);
             self.at = old.at;
         }
         if let (Some(new), Some(was)) = (&mut self.crossover, &old.crossover) {
@@ -127,6 +133,9 @@ impl Utility {
         self.width.take_over(&old.width);
     }
 }
+
+/// The longest delay a utility holds, in ms.
+pub const MOST_MS: f64 = 100.0;
 
 /// The whole frames `delay_ms` holds back at `rate`, the nearest.
 pub fn delay_frames(delay_ms: f64, rate: f64) -> usize {
@@ -242,15 +251,18 @@ mod tests {
             u.process(&mut chunk[n..], clock());
         }
         assert!(y[120..].iter().zip(&x).all(|(y, x)| *y == [-x[0], -x[1]]));
-        // A new instance of the same delay goes on from the old one's frames.
-        let mut old = delayed(1.0);
-        let mut first = x[..1000].to_vec();
-        old.process(&mut first, clock());
-        let mut new = delayed(1.0);
-        new.take_over(&old);
-        let mut rest = x[1000..2000].to_vec();
-        new.process(&mut rest, clock());
-        assert_eq!(rest[0], [-x[952][0], -x[952][1]]);
+        // A new instance goes on from the old one's input, the same delay
+        // or another, from none: no silence while its delay fills.
+        for (was, now, frames) in [(1.0, 1.0, 48), (0.0, 2.0, 96), (2.0, 0.5, 24)] {
+            let mut old = delayed(was);
+            let mut first = x[..1000].to_vec();
+            old.process(&mut first, clock());
+            let mut new = delayed(now);
+            new.take_over(&old);
+            let mut rest = x[1000..2000].to_vec();
+            new.process(&mut rest, clock());
+            assert_eq!(rest[0], [-x[1000 - frames][0], -x[1000 - frames][1]], "{was} to {now}");
+        }
         assert_eq!(delay_frames(0.0, RATE), 0);
         assert_eq!(delay_frames(100.0, 96000.0), 9600);
     }

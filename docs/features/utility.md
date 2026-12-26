@@ -26,7 +26,7 @@ effects:
 | `mono` | true/false | false | Sums the channels to their average |
 | `mono_below_hz` | 20…1000, or left out | left out | Sums only what lies below the frequency, so a bass sits in the middle while the rest keeps its width |
 | `invert` | `none`, `left`, `right`, `both` | `none` | Flips the polarity of the channel named, or of both |
-| `delay_ms` | 0…100 | 0 | Holds the signal back, the nearest whole frame at the song's rate; not latency, so nothing makes it up. `daw align` writes it ([time alignment](time-alignment.md)) |
+| `delay_ms` | 0…100 | 0 | Holds the signal back, the nearest whole frame at the song's rate; not latency, so nothing makes it up. `daw align` writes it ([time alignment](time-alignment.md)); the last 100 ms of input are kept, so a changed delay plays on without a gap |
 
 They apply in this order: delay, invert, mono, mono below, width, gain, pan. `gain_db`,
 `pan` and `width_percent` are lane targets, as `effects.REF.gain_db` and so on,

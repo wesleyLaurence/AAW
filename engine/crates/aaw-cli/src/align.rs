@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, String>;
 pub const ID: &str = "align";
 
 /// The longest delay a utility holds, in ms.
-const MOST_MS: f64 = 100.0;
+const MOST_MS: f64 = aaw_dsp::utility::MOST_MS;
 
 /// The frames of offset left that are already as near as whole frames
 /// come: half a frame, and a quarter for how finely a lag is read. Within
@@ -39,32 +39,35 @@ struct Held {
 
 fn held(p: &Project, track: &str) -> Result<Held> {
     let t = p.tracks.iter().find(|t| t.id == track).expect("a track found by its id");
-    match t.effects.iter().find(|e| e.id() == Some(ID)) {
+    let index = t.effects.iter().position(|e| e.id() == Some(ID));
+    // A lane names an effect by its id or by its place in the chain.
+    let laned = |i: usize| t.automation.iter().any(|l| l.param.starts_with(&format!("effects.{ID}.")) || l.param.starts_with(&format!("effects.{i}.")));
+    match index.map(|i| (i, &t.effects[i])) {
         None => Ok(Held { exists: false, bypassed: false, delay_ms: 0.0, invert: Invert::None }),
         // Switched on, a bypassed one's other fields, and its lanes, would
         // sound too.
-        Some(Effect::Utility(u))
+        Some((i, Effect::Utility(u)))
             if u.bypass
                 && (u.gain_db != 0.0
                     || u.pan != 0.0
                     || u.width_percent != 100.0
                     || u.mono
                     || u.mono_below_hz.is_some()
-                    || t.automation.iter().any(|l| l.param.starts_with(&format!("effects.{ID}.")))) =>
+                    || laned(i)) =>
         {
             Err(format!(
                 "tracks.{track}.effects.{ID} is bypassed with gain, pan, width, mono or lanes of its own, which switching it on would sound: switch it on, or give it another id"
             ))
         }
-        Some(Effect::Utility(u)) if u.bypass => Ok(Held { exists: true, bypassed: true, delay_ms: 0.0, invert: Invert::None }),
-        Some(Effect::Utility(u)) if matches!(u.invert, Invert::None | Invert::Both) => {
+        Some((_, Effect::Utility(u))) if u.bypass => Ok(Held { exists: true, bypassed: true, delay_ms: 0.0, invert: Invert::None }),
+        Some((_, Effect::Utility(u))) if matches!(u.invert, Invert::None | Invert::Both) => {
             Ok(Held { exists: true, bypassed: false, delay_ms: u.delay_ms, invert: u.invert })
         }
-        Some(Effect::Utility(u)) => Err(format!(
+        Some((_, Effect::Utility(u))) => Err(format!(
             "tracks.{track}.effects.{ID} inverts {} alone; align flips both channels: set its invert to none or both first",
             u.invert.as_str()
         )),
-        Some(e) => Err(format!("tracks.{track}.effects.{ID} is a {}, not the utility align writes: give it another id", e.kind())),
+        Some((_, e)) => Err(format!("tracks.{track}.effects.{ID} is a {}, not the utility align writes: give it another id", e.kind())),
     }
 }
 
