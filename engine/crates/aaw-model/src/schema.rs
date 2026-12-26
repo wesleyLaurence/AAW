@@ -3064,6 +3064,61 @@ pub struct Amp {
     pub bypass: bool,
 }
 
+/// Which band an exciter makes its harmonics of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExciterBand {
+    /// What lies above its frequency, for a top that is clearer.
+    Above,
+    /// What lies under it, whose upper harmonics are added over it, for a
+    /// bass heard on a small speaker.
+    Below,
+}
+
+impl ExciterBand {
+    pub const NAMES: [&'static str; 2] = ["above", "below"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExciterBand::Above => "above",
+            ExciterBand::Below => "below",
+        }
+    }
+}
+
+/// Which harmonics an exciter adds: those of a rectifier's curve, of
+/// `tanh`'s, or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExciterHarmonics {
+    Even,
+    Odd,
+    Both,
+}
+
+impl ExciterHarmonics {
+    pub const NAMES: [&'static str; 3] = ["even", "odd", "both"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExciterHarmonics::Even => "even",
+            ExciterHarmonics::Odd => "odd",
+            ExciterHarmonics::Both => "both",
+        }
+    }
+}
+
+/// An exciter: the harmonics of the band above or below `frequency_hz`,
+/// shaped by `drive_db`, added to the signal by `mix_percent`.
+#[derive(Clone, Debug)]
+pub struct Exciter {
+    pub id: Option<String>,
+    pub band: ExciterBand,
+    pub frequency_hz: f64,
+    pub harmonics: ExciterHarmonics,
+    pub drive_db: f64,
+    pub mix_percent: f64,
+    pub bypass: bool,
+}
+
 /// Which channels a utility flips the polarity of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Invert {
@@ -3187,13 +3242,14 @@ pub enum Effect {
     Saturation(Saturation),
     Overdrive(Overdrive),
     Amp(Amp),
+    Exciter(Exciter),
     Utility(Utility),
     Analyzer(Analyzer),
     Rack(Rack),
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 20] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 21] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "exciter", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -3235,6 +3291,7 @@ impl Effect {
             Effect::Saturation(_) => "saturation",
             Effect::Overdrive(_) => "overdrive",
             Effect::Amp(_) => "amp",
+            Effect::Exciter(_) => "exciter",
             Effect::Utility(_) => "utility",
             Effect::Analyzer(_) => "analyzer",
             Effect::Rack(_) => "rack",
@@ -3262,6 +3319,7 @@ impl Effect {
             Effect::Saturation(x) => x.bypass = bypass,
             Effect::Overdrive(x) => x.bypass = bypass,
             Effect::Amp(x) => x.bypass = bypass,
+            Effect::Exciter(x) => x.bypass = bypass,
             Effect::Utility(x) => x.bypass = bypass,
             Effect::Analyzer(x) => x.bypass = bypass,
             Effect::Rack(x) => x.bypass = bypass,
@@ -3352,6 +3410,7 @@ impl Effect {
             Effect::Saturation(e) => e.id.as_deref(),
             Effect::Overdrive(e) => e.id.as_deref(),
             Effect::Amp(e) => e.id.as_deref(),
+            Effect::Exciter(e) => e.id.as_deref(),
             Effect::Utility(e) => e.id.as_deref(),
             Effect::Analyzer(e) => e.id.as_deref(),
             Effect::Rack(e) => e.id.as_deref(),
@@ -3377,6 +3436,7 @@ impl Effect {
             Effect::Saturation(e) => e.bypass,
             Effect::Overdrive(e) => e.bypass,
             Effect::Amp(e) => e.bypass,
+            Effect::Exciter(e) => e.bypass,
             Effect::Utility(e) => e.bypass,
             Effect::Analyzer(e) => e.bypass,
             Effect::Rack(e) => e.bypass,
@@ -3435,7 +3495,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'amp', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'amp', 'exciter', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3481,6 +3541,7 @@ impl Effect {
                 "type", "id", "voicing", "gain_db", "bass_db", "mid_db", "treble_db", "cabinet",
                 "clean_below_hz", "output_db", "mix_percent", "bypass",
             ],
+            "exciter" => &["type", "id", "band", "frequency_hz", "harmonics", "drive_db", "mix_percent", "bypass"],
             "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "bypass"],
             "analyzer" => &["type", "id", "bypass"],
             "rack" => &["type", "id", "name", "effects", "bypass"],
@@ -3878,6 +3939,33 @@ impl Effect {
                     }))
                 })()
             }
+            "exciter" => {
+                let band = f.opt(ctx, "band", ExciterBand::Above, |c, x| {
+                    v::literal_str(c, x, &ExciterBand::NAMES).map(|m| if m == "below" { ExciterBand::Below } else { ExciterBand::Above })
+                });
+                let frequency_hz = float(ctx, "frequency_hz", 3000.0, Bounds::ge_le("20", "16000"));
+                let harmonics = f.opt(ctx, "harmonics", ExciterHarmonics::Both, |c, x| {
+                    v::literal_str(c, x, &ExciterHarmonics::NAMES).map(|m| match m {
+                        "even" => ExciterHarmonics::Even,
+                        "odd" => ExciterHarmonics::Odd,
+                        _ => ExciterHarmonics::Both,
+                    })
+                });
+                let drive_db = float(ctx, "drive_db", 12.0, Bounds::ge_le("0", "24"));
+                let mix_percent = float(ctx, "mix_percent", 50.0, Bounds::ge_le("0", "100"));
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                (|| {
+                    Some(Effect::Exciter(Exciter {
+                        id: id?,
+                        band: band?,
+                        frequency_hz: frequency_hz?,
+                        harmonics: harmonics?,
+                        drive_db: drive_db?,
+                        mix_percent: mix_percent?,
+                        bypass: bypass?,
+                    }))
+                })()
+            }
             "utility" => {
                 let gain_db = float(ctx, "gain_db", 0.0, Bounds::ge_le("-96", "24"));
                 let pan = float(ctx, "pan", 0.0, Bounds::ge_le("-1", "1"));
@@ -4143,6 +4231,13 @@ impl Effect {
                 o.opt("clean_below_hz", e.clean_below_hz.map(Value::Float));
                 o.float("output_db", e.output_db, 0.0);
                 o.float("mix_percent", e.mix_percent, 100.0);
+            }
+            Effect::Exciter(e) => {
+                o.str("band", e.band.as_str(), "above");
+                o.float("frequency_hz", e.frequency_hz, 3000.0);
+                o.str("harmonics", e.harmonics.as_str(), "both");
+                o.float("drive_db", e.drive_db, 12.0);
+                o.float("mix_percent", e.mix_percent, 50.0);
             }
             Effect::Utility(e) => {
                 o.float("gain_db", e.gain_db, 0.0);

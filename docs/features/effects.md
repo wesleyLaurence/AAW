@@ -72,6 +72,7 @@ render with and without it and use `daw compare`.
 | `saturation` | `mode` soft/hard/tube, `drive_db` 0–36, `output_db` ±24, `mix_percent` |
 | `overdrive` | `drive_db` 0–60 (24 unless given), `tone_hz` 200–20000 (6000 unless given), `output_db` ±24, `mix_percent` ([overdrive.md](overdrive.md)) |
 | `amp` | `voicing` clean/crunch/lead/bass, `gain_db` 0–60 (12 unless given), `bass_db`, `mid_db`, `treble_db` ±12, `cabinet` matched/none/1x12/2x12/4x12/8x10, `clean_below_hz` 20–500, `output_db` ±24, `mix_percent` ([amp.md](amp.md)) |
+| `exciter` | `band` above/below, `frequency_hz` 20–16000 (3000 unless given), `harmonics` even/odd/both, `drive_db` 0–24 (12), `mix_percent` (50), which adds ([exciter.md](exciter.md)) |
 | `utility` | `gain_db` −96…24, `pan` ±1, `width_percent` 0–400, `mono`, `mono_below_hz` 20–1000 or left out, `invert` none/left/right/both ([utility.md](utility.md)) |
 | `analyzer` | No fields: changes nothing, and the app shows the sound through it ([analyzer.md](analyzer.md)); not inside a Synth patch |
 
@@ -215,6 +216,14 @@ render with and without it and use `daw compare`.
   amp, blended above the crossover only when there is one. Without one, a mix
   under 100 partly cancels the lowest notes through a cabinet. 16 frames
   late, made up for. See [amp.md](amp.md).
+- **exciter**: harmonics of a band added to the signal, added December 26,
+  2026: the band above `frequency_hz`, or with `band: below` under it,
+  through a 24 dB per octave filter; its 2nd to 8th harmonics made from its
+  analytic signal, each the share of it that the `harmonics` curve driven by
+  `drive_db` makes from a sine, at any level, with no fundamental, offset or
+  difference tones; highpassed at `frequency_hz`, so nothing under it
+  changes; added by `mix_percent`, the input kept whole. Four times
+  oversampled, 16 frames late, made up for. See [exciter.md](exciter.md).
 - **utility**: the channel moves that need no other device, added October 7,
   2026, in this order: `invert` flips the polarity of the left, the right or
   both channels; `mono` sums the channels to their average; `mono_below_hz`
@@ -233,7 +242,9 @@ render with and without it and use `daw compare`.
   `input × (1 − mix) + wet × mix`. The default is 100, fully wet, which is what a return
   needs, and 50 for the chorus, the phaser and the flanger. When using a delay or reverb as a track insert,
   set it lower. `mix_percent: 0` passes the input through bit-identical, but
-  for an amp with `clean_below_hz`, whose mix is above its crossover.
+  for an amp with `clean_below_hz`, whose mix is above its crossover. An
+  exciter's `mix_percent` (50 unless given) scales only what it adds:
+  `input + harmonics × mix`.
 
 Parameters are static unless an automation lane moves them; see
 [automation.md](automation.md) for which ones can be automated.
