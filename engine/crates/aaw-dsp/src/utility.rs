@@ -22,9 +22,9 @@ pub struct Utility {
     at: usize,
     /// The frames held back.
     delay: usize,
-    /// While a delay taken over from another is crossfaded to this one: the
-    /// other's frames and the crossfade's frames still to go.
-    from: Option<(usize, usize)>,
+    /// While a delay taken over from another is crossfaded to this one: what
+    /// was heard, and the crossfade's frames still to go.
+    from: Option<(Heard, usize)>,
     /// How long a crossfade from another delay takes, in frames.
     crossfade: usize,
     invert: Invert,
@@ -89,12 +89,22 @@ impl Utility {
             let size = self.history.len();
             self.history[self.at] = f;
             let tap = |delay: usize| self.history[(self.at + size - delay) % size];
+            let crossfade = self.crossfade;
             match &mut self.from {
-                Some((old, left)) => {
-                    // A raised cosine from the old tap to the new.
-                    let w = 0.5 - 0.5 * (std::f64::consts::PI * (1.0 - *left as f64 / self.crossfade as f64)).cos();
-                    let (was, now) = (tap(*old), tap(self.delay));
-                    f = [was[0] + w * (now[0] - was[0]), was[1] + w * (now[1] - was[1])];
+                Some((heard, left)) => {
+                    // A raised cosine from what was heard to the new tap.
+                    let was = match heard {
+                        Heard::Tap(d) => tap(*d),
+                        Heard::Fade { from, to, left: inner } => {
+                            let was = mix(tap(*from), tap(*to), weight(*inner, crossfade));
+                            *inner -= 1;
+                            if *inner == 0 {
+                                *heard = Heard::Tap(*to);
+                            }
+                            was
+                        }
+                    };
+                    f = mix(was, tap(self.delay), weight(*left, crossfade));
                     *left -= 1;
                     if *left == 0 {
                         self.from = None;
@@ -147,10 +157,24 @@ impl Utility {
             self.from = match old.from {
                 // The same delay still crossfading goes on where it was.
                 Some(fade) if old.delay == self.delay => Some(fade),
-                // Another delay mid-crossfade crossfades from the tap heard
-                // more.
-                Some((from, left)) => Some((if 2 * left > self.crossfade { from } else { old.delay }, self.crossfade)),
-                None if old.delay != self.delay => Some((old.delay, self.crossfade)),
+                // Another delay mid-crossfade crossfades from that crossfade,
+                // which goes on under it. One already under another is
+                // taken as the tap heard more of it: three delays within one
+                // crossfade.
+                Some((heard, left)) => {
+                    let from = match heard {
+                        Heard::Tap(d) => d,
+                        Heard::Fade { from, to, left: inner } => {
+                            if 2 * inner > self.crossfade {
+                                from
+                            } else {
+                                to
+                            }
+                        }
+                    };
+                    Some((Heard::Fade { from, to: old.delay, left }, self.crossfade))
+                }
+                None if old.delay != self.delay => Some((Heard::Tap(old.delay), self.crossfade)),
                 None => None,
             };
         }
@@ -162,6 +186,24 @@ impl Utility {
         self.pan.take_over(&old.pan);
         self.width.take_over(&old.width);
     }
+}
+
+/// What a delay crossfades from: another delay's tap, or a crossfade still
+/// going between two, which goes on under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Heard {
+    Tap(usize),
+    Fade { from: usize, to: usize, left: usize },
+}
+
+/// The weight of the new side of a raised-cosine crossfade `left` frames
+/// from its end.
+fn weight(left: usize, crossfade: usize) -> f64 {
+    0.5 - 0.5 * (std::f64::consts::PI * (1.0 - left as f64 / crossfade as f64)).cos()
+}
+
+fn mix(was: Frame, now: Frame, w: f64) -> Frame {
+    [was[0] + w * (now[0] - was[0]), was[1] + w * (now[1] - was[1])]
 }
 
 /// The longest delay a utility holds, in ms.
@@ -331,6 +373,24 @@ mod tests {
             rest
         };
         assert_eq!(run(Some(480)), run(None));
+        // Another delay mid-crossfade goes on from the mix heard: no step
+        // between one frame and the next bigger than the signal's own.
+        let mut old = delayed(50.0);
+        let mut head = x[..20000].to_vec();
+        for chunk in head.chunks_mut(4096) {
+            old.process(chunk, clock());
+        }
+        let mut u = delayed(60.0);
+        u.take_over(&mut old);
+        let mut rest = x[20000..22000].to_vec();
+        u.process(&mut rest[..480], clock());
+        let mut again = delayed(70.0);
+        again.take_over(&mut u);
+        again.process(&mut rest[480..], clock());
+        let own = x.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f64::max);
+        let step = rest.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f64::max);
+        assert!(step < 1.2 * own, "{step} against {own}");
+        assert_eq!(rest[1999], [-x[22000 - 1 - 3360][0], -x[22000 - 1 - 3360][1]]);
         assert_eq!(delay_frames(0.0, RATE), 0);
         assert_eq!(delay_frames(100.0, 96000.0), 9600);
     }
