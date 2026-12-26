@@ -228,8 +228,10 @@ impl Plan {
             }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding. A delay is not part of it: a
-            // new one crossfades from the old one's tap, from the input both keep.
-            Effect::Utility(u) => hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
+            // new one crossfades from the old one's tap, from the input both
+            // keep. Its id is, so a new utility takes over the input only of
+            // the one it is, not of another the chain holds.
+            Effect::Utility(u) => hash(("utility", u.id.as_deref(), u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
             Effect::Analyzer(_) => hash("analyzer"),
             // A rack is laid out into its effects before any plan is made.
             Effect::Rack(_) => hash("rack"),
@@ -741,9 +743,9 @@ mod offline_tests {
 
     #[test]
     fn a_utilitys_delay_is_not_its_signature_so_a_new_one_takes_over_its_input() {
-        let plan = |delay_ms: f64| {
+        let plan = |delay_ms: f64, id: Option<&str>| {
             let e = aaw_model::Effect::Utility(aaw_model::Utility {
-                id: None,
+                id: id.map(str::to_string),
                 gain_db: 0.0,
                 pan: 0.0,
                 width_percent: 100.0,
@@ -755,8 +757,10 @@ mod offline_tests {
             });
             Plan::new(&e, BTreeMap::new(), 48000, &aaw_model::TempoMap::constant(120.0), &mut Kernels::default())
         };
-        assert_eq!(plan(0.0).signature, plan(3.4).signature);
-        assert_eq!(plan(3.4).signature, plan(60.0).signature);
+        assert_eq!(plan(0.0, Some("align")).signature, plan(3.4, Some("align")).signature);
+        assert_eq!(plan(3.4, None).signature, plan(60.0, None).signature);
+        assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, Some("trim")).signature);
+        assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, None).signature);
     }
 
     #[test]

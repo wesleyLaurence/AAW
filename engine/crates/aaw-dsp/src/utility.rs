@@ -138,16 +138,21 @@ impl Utility {
 
     /// Continues from `old`: the crossover keeps its state and the knobs
     /// glide to their own values.
-    pub fn take_over(&mut self, old: &Utility) {
+    pub fn take_over(&mut self, old: &mut Utility) {
         if self.history.len() == old.history.len() {
-            self.history.copy_from_slice(&old.history);
+            // Swapped, not copied: the old one's ring is freed off the audio
+            // thread with it.
+            std::mem::swap(&mut self.history, &mut old.history);
             self.at = old.at;
-            // Another delay, or one still crossfading, crossfades from where
-            // the old one was heard.
-            let was = old.from.map_or(old.delay, |(from, _)| from);
-            if was != self.delay || old.from.is_some() {
-                self.from = Some((was, self.crossfade));
-            }
+            self.from = match old.from {
+                // The same delay still crossfading goes on where it was.
+                Some(fade) if old.delay == self.delay => Some(fade),
+                // Another delay mid-crossfade crossfades from the tap heard
+                // more.
+                Some((from, left)) => Some((if 2 * left > self.crossfade { from } else { old.delay }, self.crossfade)),
+                None if old.delay != self.delay => Some((old.delay, self.crossfade)),
+                None => None,
+            };
         }
         if let (Some(new), Some(was)) = (&mut self.crossover, &old.crossover) {
             new.0.take_over(&was.0);
@@ -291,7 +296,7 @@ mod tests {
                 old.process(chunk, clock());
             }
             let mut new = delayed(now);
-            new.take_over(&old);
+            new.take_over(&mut old);
             let mut rest = x[20000..24000].to_vec();
             new.process(&mut rest, clock());
             let at = |i: usize, d: usize| [-x[20000 + i - d][0], -x[20000 + i - d][1]];
@@ -303,6 +308,29 @@ mod tests {
                 assert!(f[0] >= a.min(b) - 1e-12 && f[0] <= a.max(b) + 1e-12, "{was} to {now} at {i}");
             }
         }
+        // Taken over mid-crossfade at the same delay, it goes on as if
+        // nothing had happened.
+        let run = |cut: Option<usize>| {
+            let mut old = delayed(50.0);
+            let mut head = x[..20000].to_vec();
+            for chunk in head.chunks_mut(4096) {
+                old.process(chunk, clock());
+            }
+            let mut u = delayed(60.0);
+            u.take_over(&mut old);
+            let mut rest = x[20000..22000].to_vec();
+            match cut {
+                None => u.process(&mut rest, clock()),
+                Some(k) => {
+                    u.process(&mut rest[..k], clock());
+                    let mut again = delayed(60.0);
+                    again.take_over(&mut u);
+                    again.process(&mut rest[k..], clock());
+                }
+            }
+            rest
+        };
+        assert_eq!(run(Some(480)), run(None));
         assert_eq!(delay_frames(0.0, RATE), 0);
         assert_eq!(delay_frames(100.0, 96000.0), 9600);
     }

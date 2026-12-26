@@ -129,7 +129,12 @@ trial flips it can only find the polarity.
   at 0. The delay is not part of the utility's signature, so a changed one
   keeps the song's structure: the new utility takes over the old one's
   input and crossfades from the old delay's tap to its own over 20 ms, as
-  the delay effect's time does, with no silence while it fills. A utility
+  the delay effect's time does, with no silence while it fills. The input is
+  handed on by swapping the two rings, not copying them; a crossfade still
+  going when another edit lands goes on where it was, and one interrupted
+  by another delay starts from the tap heard more. The utility's id is in
+  its signature, so a new `align` utility takes over only an `align`
+  utility's input, never another utility's further down the chain. A utility
   added, switched on, or with its polarity or mono changed is another
   device: the song fades through silence, as for any such edit, and a delay
   in it starts afresh, silent for its length on that track.
@@ -183,7 +188,11 @@ song: 1.8 s for BLITZ.
   delay changed while playing that fell silent until it filled, and a lane
   naming the utility by its place in the chain; the seventh, that the engine
   hands a device's state on only to one of the same signature, which the
-  delay was part of, so the input kept was never handed on.
+  delay was part of, so the input kept was never handed on; the eighth, a
+  crossfade restarted by any edit, another utility's input taken over, the
+  rings copied on the audio thread, and the legacy fingerprint dropping
+  every `delay_ms` at 0, a chorus's and a flanger's too, rather than a
+  utility's alone.
 - **Windowed blocks.** With square blocks, the edges every block shares in
   both signals are a peak at no offset: a bass DI against its amp read 0
   frames instead of 60.
