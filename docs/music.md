@@ -207,6 +207,13 @@ instead); the same on an 808 keeps its sub clean; a guitar at `clean`,
 It also roughens a synth bass or a lead. Driven, it comes out near full
 scale: set `output_db` for the level, and shape it with `bass_db`, `mid_db`
 and `treble_db` (`daw describe effects.amp`). Have the person hear it.
+An `exciter` makes a part clearer without turning it up: its harmonics
+over `frequency_hz` (2000 to 8000 for a vocal's or a mix's top) at
+`mix_percent` 50, more for presence; `harmonics: even` is smoother, `odd`
+edgier. On a bass or an 808 that small speakers lose, `band: below` with
+`frequency_hz` near 100 and `mix_percent` up to 100 adds its upper harmonics
+and leaves the sub as it was; keep `odd` or `both`, as `even` alone is heard
+an octave up (`daw describe effects.exciter`). Have the person hear it.
 A `de_esser` on a vocal, after its compressors, turns its esses down: set
 `frequency_hz` where they are and the threshold about 15 dB under the peak of
 what reaches it, then read its `fraction_over_1db_reduction`. A few percent to

@@ -793,3 +793,45 @@ def test_amp_drives_its_voicing_through_a_cabinet_late_by_its_latency(tmp_path):
     for bad, field in [({"gain_db": 61}, "gain_db"), ({"voicing": "metal"}, "voicing"), ({"cabinet": "3x12"}, "cabinet"), ({"treble_db": 13}, "treble_db"), ({"clean_below_hz": 501}, "clean_below_hz")]:
         with pytest.raises(ValueError, match=field):
             run_chain(tmp_path / f"bad-{field}", [amp | bad], x)
+
+
+def test_exciter_adds_the_bands_harmonics_and_nothing_under_it(tmp_path):
+    """The exciter adds harmonics of the band above its frequency, a share of
+    the band whatever its level, nothing under the frequency and nothing of the
+    band itself; under band below a bass gets its upper harmonics; the latency is
+    made up for, mix scales what is added, and a lane moves it."""
+    voice = tone(300, 2, amp=0.5) + tone(4000, 2, amp=0.1)
+    excite = {"type": "exciter"}
+    bright, report = run_chain(tmp_path / "bright", [excite], voice)
+    assert report == [{"type": "exciter", "latency_frames": 16}]
+    # Each note's own level is as it was; the 2nd of the note over 3 kHz is added,
+    # and nothing of the note under it.
+    for hz in [300, 4000]:
+        assert abs(tone_db(bright, hz) - tone_db(voice, hz)) < 0.1
+    assert tone_db(bright, 8000) > tone_db(voice, 4000) - 30
+    assert tone_db(bright, 600) < -100
+    # Quieter, the harmonics are as far under the note.
+    quiet, _ = run_chain(tmp_path / "quiet", [excite], voice * 0.01)
+    assert abs((tone_db(quiet, 8000) - tone_db(quiet, 4000)) - (tone_db(bright, 8000) - tone_db(bright, 4000))) < 0.2
+    # mix scales what is added: at 0 it is the input, 16 frames late and made up for.
+    same, _ = run_chain(tmp_path / "same", [excite | {"mix_percent": 0}], voice)
+    assert np.array_equal(same, voice.astype(np.float32))
+    half, _ = run_chain(tmp_path / "half", [excite | {"mix_percent": 25}], voice)
+    assert abs((tone_db(bright, 8000) - tone_db(half, 8000)) - 20 * np.log10(2)) < 0.2
+    # Even harmonics alone add no 3rd.
+    even, _ = run_chain(tmp_path / "even", [excite | {"harmonics": "even", "drive_db": 24}], voice)
+    assert tone_db(even, 12000) < tone_db(even, 8000) - 40
+    # An 808 at 50 Hz under band below: its 3rd and 4th are added over 100 Hz.
+    sub = tone(50, 2, amp=0.5)
+    heard, _ = run_chain(tmp_path / "sub", [{"type": "exciter", "band": "below", "frequency_hz": 100, "mix_percent": 100}], sub)
+    assert abs(tone_db(heard, 50) - tone_db(sub, 50)) < 0.1
+    assert tone_db(heard, 150) > tone_db(sub, 50) - 25 and tone_db(heard, 200) > tone_db(sub, 50) - 30
+    # A lane on the mix: nothing added in the first half, all of it in the second.
+    lane = {0: {"mix_percent": [(0, 0, "hold"), (2, 100)]}}
+    moved, _ = run_chain(tmp_path / "moved", [excite], voice, automation=lane)
+    assert tone_db(moved, 8000) > tone_db(voice, 4000) - 30
+    assert np.allclose(moved[SR // 8 : SR // 2], voice[SR // 8 : SR // 2], atol=1e-6)
+    # Past its ranges and choices it is refused.
+    for bad, field in [({"drive_db": 25}, "drive_db"), ({"band": "middle"}, "band"), ({"harmonics": "all"}, "harmonics"), ({"frequency_hz": 10}, "frequency_hz")]:
+        with pytest.raises(ValueError, match=field):
+            run_chain(tmp_path / f"bad-{field}", [excite | bad], voice)

@@ -818,6 +818,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -873,6 +874,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1235,6 +1239,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1290,6 +1295,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1488,6 +1496,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1543,6 +1552,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2278,6 +2290,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -2333,6 +2346,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2812,6 +2828,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility"
               },
               "propertyName": "type"
@@ -2864,6 +2881,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3109,6 +3129,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -3164,6 +3185,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3842,6 +3866,79 @@
       "title": "Amp",
       "type": "object"
     },
+    "Exciter": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "exciter",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "band": {
+          "default": "above",
+          "enum": [
+            "above",
+            "below"
+          ],
+          "title": "Band",
+          "type": "string"
+        },
+        "frequency_hz": {
+          "default": 3000,
+          "maximum": 16000,
+          "minimum": 20,
+          "title": "Frequency Hz",
+          "type": "number"
+        },
+        "harmonics": {
+          "default": "both",
+          "enum": [
+            "even",
+            "odd",
+            "both"
+          ],
+          "title": "Harmonics",
+          "type": "string"
+        },
+        "drive_db": {
+          "default": 12,
+          "maximum": 24,
+          "minimum": 0,
+          "title": "Drive Db",
+          "type": "number"
+        },
+        "mix_percent": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Mix Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Exciter",
+      "type": "object"
+    },
     "Utility": {
       "additionalProperties": false,
       "properties": {
@@ -4259,6 +4356,7 @@
                 "saturation": "#/$defs/Saturation",
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
+                "exciter": "#/$defs/Exciter",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer"
               },
@@ -4312,6 +4410,9 @@
               },
               {
                 "$ref": "#/$defs/Amp"
+              },
+              {
+                "$ref": "#/$defs/Exciter"
               },
               {
                 "$ref": "#/$defs/Utility"

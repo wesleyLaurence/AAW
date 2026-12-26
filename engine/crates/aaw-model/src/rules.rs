@@ -589,6 +589,7 @@ pub fn effect_params(kind: &str) -> &'static [(&'static str, Domain)] {
             ("output_db", Domain::Linear),
             ("mix_percent", Domain::Linear),
         ],
+        "exciter" => &[("drive_db", Domain::Linear), ("mix_percent", Domain::Linear)],
         "utility" => &[("gain_db", Domain::Linear), ("pan", Domain::Linear), ("width_percent", Domain::Linear)],
         _ => &[],
     }
@@ -650,6 +651,7 @@ pub fn effect_range(kind: &str, field: &str) -> Range {
         ("amp", "gain_db") => Range::closed(0.0, 60.0),
         ("amp", "bass_db" | "mid_db" | "treble_db") => Range::closed(-12.0, 12.0),
         ("amp", "output_db") => Range::closed(-24.0, 24.0),
+        ("exciter", "drive_db") => Range::closed(0.0, 24.0),
         ("utility", "gain_db") => Range::closed(-96.0, 24.0),
         ("utility", "pan") => Range::closed(-1.0, 1.0),
         ("utility", "width_percent") => Range::closed(0.0, 400.0),

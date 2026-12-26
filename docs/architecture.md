@@ -100,7 +100,8 @@ Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
   compressor/sidechain, de-esser, gate, limiter, clipper, delay, reverb, chorus,
   tremolo, phaser and flanger (`modulation`, one LFO locked to the song's beats
   or free in Hz), saturation, overdrive, amp (gain stages oversampled through
-  the clipper's kernels, and a cabinet) and utility devices with explicit block state, the level between the
+  the clipper's kernels, and a cabinet), exciter (a band's harmonics from its
+  analytic signal, oversampled the same way) and utility devices with explicit block state, the level between the
   samples that a limiter on a true peak and the analyzer's meter read
   (`truepeak`), the spectrum tap an
   equalizer's panel
@@ -458,7 +459,8 @@ or locked to the song's beats; a tremolo at 180 degrees is an auto-pan; see
 [modulation.md](features/modulation.md)), `saturation`, `overdrive` (a distortion with a
 tone after its curve; see [overdrive.md](features/overdrive.md)), `amp` (a
 voicing's gain stages, tone knobs and a speaker cabinet; see
-[amp.md](features/amp.md)), `utility`
+[amp.md](features/amp.md)), `exciter` (a band's harmonics added; see
+[exciter.md](features/exciter.md)), `utility`
 (gain, pan, width, mono below a frequency, polarity; see
 [utility.md](features/utility.md)) and
 `analyzer` (changes nothing; the app shows the sound through it, in the
@@ -732,7 +734,7 @@ Effect tests cover filter and EQ responses, compressor curves, limiter ceilings 
 latency, a true peak held, the clipper's ceiling, knee and latency, the de-esser's
 shelf and range, the gate's attack, hold, release, hysteresis and key, a dynamic
 eq band's movement and key, the overdrive's
-curve and tone, the amp's gain, cabinets, folding and latency, delay echo timing, reverb
+curve and tone, the amp's gain, cabinets, folding and latency, the exciter's harmonics, level independence and band, delay echo timing, reverb
 decay and seeding, block-partition invariance,
 sidechain ducking and preview/stem equivalence. Routing tests cover pre/post-fader
 sends, mute/solo, return stems and previews and section tails. Automation tests

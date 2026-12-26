@@ -37,6 +37,7 @@ tracks:
       - {type: saturation}
       - {type: overdrive}
       - {type: amp}
+      - {type: exciter}
       - {type: utility}
       - {type: analyzer}
       - {type: rack, effects: [{type: utility}]}

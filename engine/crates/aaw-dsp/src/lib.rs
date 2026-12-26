@@ -10,6 +10,7 @@ pub mod delay;
 pub mod device;
 pub mod dynamics;
 pub mod envelope;
+pub mod exciter;
 pub mod gauge;
 pub mod instrument;
 pub mod loudness;

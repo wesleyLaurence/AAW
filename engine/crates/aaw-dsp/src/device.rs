@@ -13,6 +13,7 @@ use crate::gauge::{Gauge, Hopper};
 use crate::meter::Ring;
 use crate::modulation::{Flanger, Grid, Phaser, Sweep, Tremolo};
 use crate::amp::{self, Amp};
+use crate::exciter::{self, Exciter};
 use crate::overdrive::Overdrive;
 use crate::reverb::{Kernel, Reverb, Shape};
 use crate::saturation::Saturation;
@@ -220,6 +221,10 @@ impl Plan {
                 let align = amp::alignment(a.voicing, a.cabinet, a.clean_below_hz, knobs, rate as f64);
                 hash(("amp", a.voicing, a.cabinet.resolved(a.voicing), a.clean_below_hz.map(f64::to_bits), align))
             }
+            Effect::Exciter(e) => {
+                latency = exciter::LATENCY;
+                hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
+            }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding.
             Effect::Utility(u) => hash(("utility", u.invert, u.mono, u.mono_below_hz.map(f64::to_bits))),
@@ -338,6 +343,7 @@ pub enum Device {
     Saturation(Saturation),
     Overdrive(Overdrive),
     Amp(Box<Amp>),
+    Exciter(Box<Exciter>),
     Utility(Utility),
     /// An analyzer, which changes nothing: what it shows is read from the
     /// unit's ring.
@@ -569,6 +575,15 @@ impl Unit {
                 rate,
                 max_block,
             ))),
+            Effect::Exciter(e) => Device::Exciter(Box::new(Exciter::new(
+                e.band,
+                e.frequency_hz,
+                e.harmonics,
+                knob("drive_db", e.drive_db),
+                knob("mix_percent", e.mix_percent),
+                rate,
+                max_block,
+            ))),
             Effect::Utility(u) => Device::Utility(Utility::new(
                 u.invert,
                 u.mono,
@@ -632,6 +647,7 @@ impl Unit {
             Device::Saturation(d) => d.process(x, clock),
             Device::Overdrive(d) => d.process(x, clock),
             Device::Amp(d) => d.process(x, clock),
+            Device::Exciter(d) => d.process(x, clock),
             Device::Utility(d) => d.process(x, clock),
             Device::Analyzer => {}
             Device::Offline(d) => d.process(x, clock),
@@ -681,6 +697,7 @@ impl Unit {
             (Device::Saturation(new), Device::Saturation(was)) => new.take_over(was),
             (Device::Overdrive(new), Device::Overdrive(was)) => new.take_over(was),
             (Device::Amp(new), Device::Amp(was)) => new.take_over(was),
+            (Device::Exciter(new), Device::Exciter(was)) => new.take_over(was),
             (Device::Utility(new), Device::Utility(was)) => new.take_over(was),
             (Device::Live(new), Device::Live(was)) => new.take_over(was.as_mut()),
             _ => {}

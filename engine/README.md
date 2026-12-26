@@ -129,7 +129,9 @@ stream is cut into blocks, and processing never allocates.
   the song's beat at the frame, through first-order allpasses or a short
   delay fed back. So is the amp (`amp.rs`): a voicing's valve curves run at
   four or eight times the rate through the clipper's kernels, then its tone
-  knobs and a cabinet as equalizer bands. So is the
+  knobs and a cabinet as equalizer bands. So is the exciter (`exciter.rs`):
+  a band made an analytic signal by Niemitalo's allpass pair, its angle
+  multiplied at four times the rate through the same kernels. So is the
   limiter's `true_peak` (`truepeak.rs`): the level between the samples as a
   render's report estimates it, through the filter of `resample_poly(x, 4,
   1)` a frame at a time, with the limiter's window 19 frames longer so that

@@ -361,6 +361,16 @@ const AMP: &[Field] = &[
     number("mix_percent", "Mix", 0.0, 100.0, 100.0, "%"),
 ];
 
+/// An exciter's fields. The band and its frequency are set when it is made:
+/// a change of either fades through.
+const EXCITER: &[Field] = &[
+    choice("band", "Band", &crate::schema::ExciterBand::NAMES, Initial::Text("above")),
+    structural(log(number("frequency_hz", "Frequency", 20.0, 16000.0, 3000.0, "Hz"))),
+    choice("harmonics", "Harmonics", &crate::schema::ExciterHarmonics::NAMES, Initial::Text("both")),
+    number("drive_db", "Drive", 0.0, 24.0, 12.0, "dB"),
+    number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
+];
+
 /// A MIDI effect's fields, as the device panel before the instrument draws
 /// them; none is a lane target. The semitone fields are whole numbers.
 pub const ARPEGGIATOR: &[Field] = &[
@@ -564,6 +574,7 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "saturation" => SATURATION,
         "overdrive" => OVERDRIVE,
         "amp" => AMP,
+        "exciter" => EXCITER,
         "utility" => UTILITY,
         "rack" => RACK,
         "arpeggiator" => ARPEGGIATOR,
