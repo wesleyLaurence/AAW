@@ -64,8 +64,9 @@ const GATE: f64 = 1e-3;
 const CENTRE_S: f64 = 0.4;
 /// How much nearer another note the median must be to switch to it, in semitones.
 const HYSTERESIS: f64 = 0.5;
-/// How far from its note a pitch may be and still count as the note's.
-const NEAR: f64 = 0.75;
+/// How far from the pitch sung around it another pitch may be and still be
+/// the same note's: a vibrato's whole swing, not the next note's.
+const NEIGHBOUR: f64 = 0.9;
 /// A pitch this far from the median is a mishearing (an octave), and the
 /// median is taken for it.
 const ASTRAY: f64 = 2.0;
@@ -169,6 +170,9 @@ struct Track {
     applied: f64,
     /// The last period, in frames.
     period: f64,
+    /// Whether the hop being played is under the gate: quiet enough for the
+    /// delay to go back to rest without the jump being heard.
+    hushed: bool,
 }
 
 /// A jump of the delay, crossfaded: where the reading it leaves was, and the
@@ -204,9 +208,11 @@ pub struct PitchCorrection {
     window: usize,
     lags: (usize, usize),
     difference: Vec<f64>,
-    /// Each hop's pitch in semitones (NaN unvoiced) and period: rings.
+    /// Each hop's pitch in semitones (NaN unvoiced), period, and whether it
+    /// was under the gate: rings.
     pitches: Vec<f64>,
     periods: Vec<f64>,
+    quiet: Vec<bool>,
     hops: usize,
     /// Hops looked ahead, and that a centre is the mean of at most.
     ahead: usize,
@@ -255,11 +261,12 @@ impl PitchCorrection {
             difference: vec![0.0; lags.1 + 2],
             pitches: vec![f64::NAN; (centre + 2 * ahead + 4).next_power_of_two()],
             periods: vec![0.0; (centre + 2 * ahead + 4).next_power_of_two()],
+            quiet: vec![true; (centre + 2 * ahead + 4).next_power_of_two()],
             hops: 0,
             ahead,
             centre,
             span: Vec::with_capacity(2 * ahead + 1),
-            track: Track { voiced: false, quiet: 0, target: 0.0, start: 0, wanted: 0.0, applied: 0.0, period: 0.0 },
+            track: Track { voiced: false, quiet: 0, target: 0.0, start: 0, wanted: 0.0, applied: 0.0, period: 0.0, hushed: true },
             from: 0.0,
             to: 0.0,
             at: 0,
@@ -280,15 +287,16 @@ impl PitchCorrection {
     }
 
     /// The period, at the analysis rate, of the window centred on analysis
-    /// frame `centre`, or none if it is unvoiced.
-    fn yin(&mut self, centre: usize) -> Option<f64> {
+    /// frame `centre`, or none if it is unvoiced; and whether it is under
+    /// the gate.
+    fn yin(&mut self, centre: usize) -> (Option<f64>, bool) {
         let (n, (low, high)) = (self.window, self.lags);
         let mm = self.mono.len() - 1;
         let start = centre.wrapping_sub((n + high) / 2);
         let x = |j: usize| self.mono[start.wrapping_add(j) & mm];
         let energy: f64 = (0..n).map(|j| x(j) * x(j)).sum();
         if energy < GATE * GATE * n as f64 {
-            return None;
+            return (None, true);
         }
         let mut sum = 0.0;
         self.difference[0] = 1.0;
@@ -302,11 +310,11 @@ impl PitchCorrection {
             self.difference[tau] = if sum > 0.0 { d * tau as f64 / sum } else { 1.0 };
         }
         let d = &self.difference;
-        let mut tau = (low..=high).find(|&t| d[t] < THRESHOLD)?;
+        let Some(mut tau) = (low..=high).find(|&t| d[t] < THRESHOLD) else { return (None, false) };
         while tau < high && d[tau + 1] < d[tau] {
             tau += 1;
         }
-        Some(tau as f64 + parabola(d[tau - 1], d[tau], d[tau.min(high - 1) + 1]))
+        (Some(tau as f64 + parabola(d[tau - 1], d[tau], d[tau.min(high - 1) + 1])), false)
     }
 
     /// The period near `guess` frames, at the song's rate, of the window
@@ -342,13 +350,14 @@ impl PitchCorrection {
     fn analyse(&mut self, speed_ms: f64, vibrato: f64, drift: f64) {
         let hop_s = self.hop as f64 / self.rate;
         let centre = (self.frames - 1).wrapping_sub(self.reach);
-        let lag = self.yin(self.analysed.wrapping_sub(1).wrapping_sub(self.reach / self.factor));
+        let (lag, quiet) = self.yin(self.analysed.wrapping_sub(1).wrapping_sub(self.reach / self.factor));
         let period = lag.map(|l| self.refine(centre, l * self.factor as f64)).filter(|p| p.is_finite() && *p > 1.0);
         let pm = self.pitches.len() - 1;
         let k = self.hops;
         self.hops += 1;
         self.pitches[k & pm] = period.map_or(f64::NAN, |p| 69.0 + 12.0 * (self.rate / p / 440.0).log2());
         self.periods[k & pm] = period.unwrap_or(0.0);
+        self.quiet[k & pm] = quiet;
         let Some(c) = k.checked_sub(self.ahead) else { return };
         let pitch = |j: usize| self.pitches[j & pm];
         self.span.clear();
@@ -359,6 +368,7 @@ impl PitchCorrection {
         }
         let now = pitch(c);
         let t = &mut self.track;
+        t.hushed = self.quiet[c & pm];
         if now.is_nan() || self.span.is_empty() {
             t.quiet += 1;
             if t.quiet > HOLD {
@@ -367,9 +377,15 @@ impl PitchCorrection {
             }
         } else {
             self.span.sort_unstable_by(f64::total_cmp);
-            let median = self.span[self.span.len() / 2];
-            let astray = (now - median).abs() > ASTRAY;
-            let now = if astray { median } else { now };
+            let whole = self.span[self.span.len() / 2];
+            let astray = (now - whole).abs() > ASTRAY;
+            let now = if astray { whole } else { now };
+            // The median of the span's pitches near this one: a vibrato's
+            // whole swing, but not the notes either side of a short one,
+            // which then stands as a note of its own.
+            let low = self.span.partition_point(|p| *p < now - NEIGHBOUR);
+            let high = self.span.partition_point(|p| *p <= now + NEIGHBOUR);
+            let median = if high > low { self.span[(low + high) / 2] } else { now };
             let next = nearest(&self.notes, median);
             // A note the scale no longer has (it changed while playing) gives way at once.
             let kept = self.notes[(t.target as i64).rem_euclid(12) as usize];
@@ -383,24 +399,28 @@ impl PitchCorrection {
             if !astray && self.periods[c & pm] > 0.0 {
                 t.period = self.periods[c & pm];
             }
-            // The note's own pitches: from its start, near it.
-            let mean = |from: usize| {
+            // The note's own pitches: from its start, near what is sung. Its
+            // centre counts those nearer still, a usual vibrato's swing, so
+            // that a slide into the note is not averaged into where it sits.
+            let mean = |from: usize, near: f64| {
                 let (mut sum, mut n) = (0.0, 0);
                 for j in from.max(t.start)..=k {
                     let p = pitch(j);
-                    if (p - t.target).abs() <= NEAR {
+                    if (p - median).abs() <= near {
                         sum += p;
                         n += 1;
                     }
                 }
                 if n == 0 { now } else { sum / n as f64 }
             };
-            let slow = mean(c.saturating_sub(self.ahead));
-            let middle = mean(c.saturating_sub(self.centre));
+            let slow = mean(c.saturating_sub(self.ahead), NEIGHBOUR);
+            let middle = mean(c.saturating_sub(self.centre), NEIGHBOUR / 2.0);
             let out = t.target + drift * (slow - middle) + vibrato * (now - slow);
             t.wanted = (out - now).clamp(-MOST, MOST);
         }
-        let tau = if t.voiced { speed_ms / 1000.0 } else { (speed_ms / 1000.0).max(RELEASE_S) };
+        // Once the voice stops the correction lets go at once, whatever the
+        // speed, so that breaths and consonants pass as they came.
+        let tau = if t.voiced { speed_ms / 1000.0 } else { RELEASE_S };
         t.applied = if tau <= 0.0 { t.wanted } else { t.applied + (1.0 - (-hop_s / tau).exp()) * (t.wanted - t.applied) };
         // Let go of the last hundredth of a cent once the voice has stopped,
         // so that the delay can go back to rest.
@@ -446,9 +466,10 @@ impl PitchCorrection {
         let score = |j: i64| {
             let to = from.wrapping_add_signed(j as isize);
             let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+            // What the fade is about to play from each reading.
             for k in 0..span {
-                let a = self.mid(from.wrapping_sub(k));
-                let b = self.mid(to.wrapping_sub(k));
+                let a = self.mid(from.wrapping_add(k));
+                let b = self.mid(to.wrapping_add(k));
                 ab += a * b;
                 aa += a * a;
                 bb += b * b;
@@ -518,14 +539,14 @@ impl PitchCorrection {
             let period = if self.track.period > 0.0 { self.track.period } else { 0.01 * self.rate };
             let limit = period.max(0.004 * self.rate);
             let off = self.delay - rest;
-            if self.fade.is_none() && off.abs() > limit {
+            if self.fade.is_none() && self.track.voiced && off.abs() > limit {
                 let length = (period.clamp(0.004 * self.rate, self.longest as f64).round() as usize).max(1);
                 let guess = (off / period).round() * period;
                 let jump = self.jump(self.delay, guess, period, length);
                 self.fade = Some(Fade { old: self.delay, left: length, length });
                 self.delay -= jump;
-            } else if self.fade.is_none() && off != 0.0 && !self.track.voiced && self.from == 0.0 && self.to == 0.0 {
-                // Nothing being corrected and no voice: back to rest, in time
+            } else if self.fade.is_none() && off != 0.0 && !self.track.voiced && self.track.hushed && self.from == 0.0 && self.to == 0.0 {
+                // Nothing being corrected, and quiet: back to rest, in time
                 // with the rest of the song, and from there the input as it came.
                 let length = (0.004 * self.rate).round() as usize;
                 self.fade = Some(Fade { old: self.delay, left: length, length });
@@ -543,6 +564,7 @@ impl PitchCorrection {
         std::mem::swap(&mut self.mono, &mut old.mono);
         std::mem::swap(&mut self.pitches, &mut old.pitches);
         std::mem::swap(&mut self.periods, &mut old.periods);
+        std::mem::swap(&mut self.quiet, &mut old.quiet);
         self.down.take_over(&old.down);
         self.frames = old.frames;
         self.analysed = old.analysed;
@@ -872,5 +894,43 @@ mod tests {
         let level = (after.iter().map(|f| f[0] * f[0]).sum::<f64>() / after.len() as f64).sqrt();
         assert!(level > 0.1, "{level}");
         assert!((pitch_at(&y, 100000) - 62.0).abs() < 0.03);
+    }
+
+    #[test]
+    fn a_short_note_between_two_others_is_a_note_of_its_own() {
+        // C, a D of 60 ms sung in tune, C, all hard: the D stays a D.
+        let x = voice(|t| if (1.0..1.06).contains(&t) { 62.0 } else { 60.1 }, 2.0);
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        let l = latency(RATE);
+        // A window shorter than the note, in its middle.
+        let at = l + (1.03 * RATE) as usize;
+        let short: Vec<Frame> = y[at - 1000..at + 2400].to_vec();
+        assert!((pitch_at(&short, 1024) - 62.0).abs() < 0.1, "{}", pitch_at(&short, 1024));
+        assert!((pitch_at(&y, l + (0.5 * RATE) as usize) - 60.0).abs() < 0.03);
+    }
+
+    #[test]
+    fn a_note_far_from_its_target_keeps_its_vibrato() {
+        // C major, a note 80 cents over D with 40 cents of vibrato, its swing
+        // past 1.2 semitones from D, at the defaults: moved onto D with its
+        // vibrato as it was.
+        let major = classes(0, &[0, 2, 4, 5, 7, 9, 11]);
+        let x = voice(|t| 62.8 + 0.4 * (2.0 * PI * 5.5 * t).sin(), 3.0);
+        let y = track(&run(&mut device(major, 20.0, 100.0, 50.0), &x, 512));
+        assert!((mean(&y) - 62.0).abs() < 0.05, "{}", mean(&y));
+        assert!((depth(&y) - 0.4).abs() < 0.08, "{}", depth(&y));
+    }
+
+    #[test]
+    fn at_a_slow_speed_it_still_lets_go_at_once_when_the_voice_stops() {
+        // speed_ms 1000: a click 300 ms after the voice is the input as it came.
+        let mut x = voice(|_| 69.3, 1.0);
+        x.extend(vec![[0.0; 2]; 48000]);
+        x[62400] = [0.5, -0.25];
+        let y = run(&mut device(chromatic(), 1000.0, 0.0, 0.0), &x, 512);
+        let l = latency(RATE);
+        for i in 61000..x.len() - l {
+            assert_eq!(y[i + l], x[i], "frame {i}");
+        }
     }
 }

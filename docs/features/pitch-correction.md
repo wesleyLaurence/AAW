@@ -40,9 +40,12 @@ the skill could only report the notes that were off, by bar.
   be a mishearing, an octave, and the median stands for it.
 - **Looking ahead.** The pitch is heard 100 ms ahead of the frame being
   played, so the decision for a frame sees as far after it as before. The
-  note is the scale's nearest to the median pitch over that span: a median
-  keeps the edge of a change of note where it is, and a span of about a
-  vibrato's cycle takes the vibrato out. A note switches only when the
+  note is the scale's nearest to the median pitch over that span, of the
+  pitches within 0.9 semitones of the one sung: a median keeps the edge of
+  a change of note where it is, a span of about a vibrato's cycle takes the
+  vibrato out, and a short note between two others, all of whose pitches
+  are a semitone or more from it, is a note of its own (a 60 ms D between
+  two Cs stays a D). A note switches only when the
   median is half a semitone nearer the next, so a voice between two notes
   holds the one it took.
 - **What it is moved to.** Within a note the pitch is three parts: its
@@ -50,16 +53,18 @@ the skill could only report the notes that were off, by bar.
   0.4 s and up to 100 ms ahead; its drift, the mean of the 100 ms either
   side less the centre; and its vibrato, the rest. The centre goes onto the
   note, `drift_percent` of the drift and `vibrato_percent` of the vibrato
-  stay, and `speed_ms` smooths the correction toward that. Only pitches
-  within 0.75 semitones of the note count as the note's, so the next note
-  is not averaged into the end of this one.
+  stay, and `speed_ms` smooths the correction toward that. A note's own
+  pitches are those within 0.9 semitones of the one sung, however far that
+  is from the note it is moved to, so the next note is not averaged into
+  this one; its centre counts those within 0.45, so a slide into a note is
+  not counted in where it sits (3 cents after a slide of two semitones).
 - **Moving it.** The input goes through a delay read faster or slower than
   it is written; read faster, its pitch goes up and the delay shrinks. When
   the delay has moved a period (at least 4 ms) from where it rests, it
   jumps back by a whole number of periods, adjusted by up to 5% to where
   the two readings line up best, between frames, over a crossfade a period
-  long (4 ms at least). For a voice the join is a period repeated or left
-  out. Between frames the input is read through a 16-tap Kaiser-windowed
+  long (4 ms at least), lined up on what each reading is about to play.
+  For a voice the join is a period repeated or left out. Between frames the input is read through a 16-tap Kaiser-windowed
   sinc. Sines from 110 to 1320 Hz, 20 to 45 cents off, come out on their
   notes within 0.1 cent, with what else there is more than 60 dB under the
   note in every 50 ms, joins and all.
@@ -70,10 +75,14 @@ the skill could only report the notes that were off, by bar.
   window heard, and the renderer makes up for it. The delay rests there.
   Within a note it may be up to a period from rest, since it only jumps by
   whole periods: 4 ms for a voice at 250 Hz, 24 ms for a bass's low E.
-  Once the voice stops and nothing is being corrected, it fades back to
-  rest over 4 ms; from there, silence or a click is the input that late,
-  bit for bit, as is all of it with nothing ever corrected. A new device
-  reads silence until its delay has filled.
+  When the voice stops, the correction lets go within 30 ms whatever
+  `speed_ms` is, and the delay jumps no more: breaths and consonants pass
+  at the song's pitch, as late as the delay was. At the next stretch under
+  -60 dBFS it fades back to rest over 4 ms, a jump not heard in silence;
+  from there, silence or a click is the input that late, bit for bit, as is
+  all of it with nothing ever corrected. A recording whose floor is over
+  -60 dBFS stays as late as it was until it is quiet. A new device reads
+  silence until its delay has filled.
 - **One voice.** The channels are heard as one and moved together: a
   stereo lead is moved as one, a silent channel stays silent. Chords, a
   choir or a mix have no one period, and come out with their notes moved
@@ -136,6 +145,18 @@ the skill could only report the notes that were off, by bar.
   for 130 ms; after a correction the delay stayed up to a period from rest
   for good, the part early or late against the song; and two in one chain
   could take over each other's input, without the id in the signature.
+  The second review found six: a note shorter than the 200 ms span was
+  pulled onto the notes around it; a note sung over 0.75 semitones from its
+  target, possible on a scale with gaps, lost its vibrato, since only
+  pitches that near the target were counted; joins were lined up on what
+  had played rather than what the fade would play; after a phrase the
+  correction let go at `speed_ms`, seconds at a slow speed, resampling and
+  jumping through the breaths after it; the delay went back to rest under
+  any unvoiced sound, not only silence, a jump heard in a tail; and an
+  effect added during play in front of another of its kind took that one's
+  state, the one already there starting silent. The engine now lines a
+  new chain up with the old one by the longest run of signatures they
+  share, for every kind of device.
 
 ## Not done
 

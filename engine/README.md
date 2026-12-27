@@ -504,6 +504,10 @@ unfreeze` are the terminal's way.
   structure, such as an added, removed or bypassed effect, another delay time
   or reverb response, or an added or removed track, is swapped in at the bottom
   of a 5 ms fade out and back in, and the devices still there keep their state.
+  Which old device a new one is, is found as a diff lines two texts up: by
+  the longest run of device signatures the two chains share in order, so an
+  effect added in front of another of its kind starts empty and the one
+  already there goes on.
 - **The transport** moves only the voices. Stop, locate and loop jumps let the
   old position ring out for 5 ms without new hits and fade in voices picked up
   mid-sample; hits at the new position play in full. Effects run on, so a

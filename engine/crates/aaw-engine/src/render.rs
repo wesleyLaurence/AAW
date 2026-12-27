@@ -282,17 +282,93 @@ impl Chain {
 
     /// Each device continues from the first unused device of `old` with the
     /// same signature.
+    /// Each device continues from the old one it is. The two chains are
+    /// lined up as a diff lines up two texts, by the longest run of
+    /// signatures they share in order, so that a device added in front of
+    /// another of its kind does not take that one's state, which would leave
+    /// the one already there starting empty. A device left over takes the
+    /// first unused old one of its signature.
     fn take_over(&mut self, old: &mut Chain) {
-        for slot in &mut self.slots {
-            let Some(was) = old.slots.iter_mut().find(|o| !o.taken && o.unit.signature == slot.unit.signature) else {
-                continue;
-            };
-            was.taken = true;
-            slot.unit.take_over(&mut was.unit);
-            if let (Some((_, line)), Some((_, old_line))) = (&mut slot.key, &mut was.key) {
-                line.take_over(old_line);
+        let mut given = [false; LINED_UP];
+        let new_signatures: [u64; LINED_UP] = std::array::from_fn(|i| self.slots.get(i).map_or(0, |s| s.unit.signature));
+        let old_signatures: [u64; LINED_UP] = std::array::from_fn(|i| old.slots.get(i).map_or(0, |s| s.unit.signature));
+        if self.slots.len() <= LINED_UP && old.slots.len() <= LINED_UP {
+            let mut pairs = [None; LINED_UP];
+            line_up(&new_signatures[..self.slots.len()], &old_signatures[..old.slots.len()], &mut pairs);
+            for (i, pair) in pairs.iter().enumerate().take(self.slots.len()) {
+                if let Some(j) = *pair {
+                    Self::continue_from(&mut self.slots[i], &mut old.slots[j]);
+                    given[i] = true;
+                }
             }
         }
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            if i < LINED_UP && given[i] {
+                continue;
+            }
+            if let Some(was) = old.slots.iter_mut().find(|o| !o.taken && o.unit.signature == slot.unit.signature) {
+                Self::continue_from(slot, was);
+            }
+        }
+    }
+
+    fn continue_from(slot: &mut Slot, was: &mut Slot) {
+        was.taken = true;
+        slot.unit.take_over(&mut was.unit);
+        if let (Some((_, line)), Some((_, old_line))) = (&mut slot.key, &mut was.key) {
+            line.take_over(old_line);
+        }
+    }
+}
+
+/// The most devices of a chain that `line_up` lines up; past it, each takes
+/// the first unused old one of its signature.
+const LINED_UP: usize = 64;
+
+/// Pairs each of `new` with one of `old` along their longest common
+/// subsequence: `pairs[i]` is the index in `old` that `new[i]` continues, if
+/// any. No allocation: the table is on the stack.
+fn line_up(new: &[u64], old: &[u64], pairs: &mut [Option<usize>; LINED_UP]) {
+    let (n, m) = (new.len(), old.len());
+    let mut table = [[0u8; LINED_UP + 1]; LINED_UP + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[i][j] = if new[i] == old[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if new[i] == old[j] {
+            pairs[i] = Some(j);
+            (i, j) = (i + 1, j + 1);
+        } else if table[i + 1][j] >= table[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod line_up_tests {
+    use super::*;
+
+    fn pairs(new: &[u64], old: &[u64]) -> Vec<Option<usize>> {
+        let mut out = [None; LINED_UP];
+        line_up(new, old, &mut out);
+        out[..new.len()].to_vec()
+    }
+
+    #[test]
+    fn a_device_added_in_front_of_one_of_its_kind_does_not_take_its_state() {
+        // [compressor, pitch] then a pitch added first: the old pitch goes on
+        // as the last, the new one starts empty.
+        assert_eq!(pairs(&[2, 1, 2], &[1, 2]), [None, Some(0), Some(1)]);
+        // One added last, or removed, or two swapped.
+        assert_eq!(pairs(&[1, 2, 2], &[1, 2]), [Some(0), Some(1), None]);
+        assert_eq!(pairs(&[2], &[1, 2]), [Some(1)]);
+        assert_eq!(pairs(&[1, 2, 3], &[1, 2, 3]), [Some(0), Some(1), Some(2)]);
+        assert_eq!(pairs(&[3, 1], &[1, 3]).iter().flatten().count(), 1);
     }
 }
 
