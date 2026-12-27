@@ -55,7 +55,9 @@ bypassed, the sum checked by ear.
   parts from the mix, and the warning names them. Heard tracks in no family
   are `left_out`, warned of, and missing from the sum.
 - **Format and level.** WAV, 24-bit unless `--bits 16` (dithered, as an
-  export is) or `--bits 32` (float). `--sample-rate`, a range (`--start`,
+  export is, each stem from a seed of its family's name, so the stems'
+  dither adds as noise when they are summed rather than in step) or
+  `--bits 32` (float). `--sample-rate`, a range (`--start`,
   `--end`, `--bars`, `--section`) and `--gain` apply to every stem alike, so
   they still sum. A stem over full scale at 16 or 24 bits is refused before
   anything is written, naming it and its peak: `--gain` turns every stem down
@@ -92,7 +94,8 @@ bypassed, the sum checked by ear.
 The first review found the old stems removed before the new ones were
 written, so a failure midway left neither; the second, an old stem whose
 name differed from a new one only in case removed after the new one was
-written over it, which on a Mac is the same file.
+written over it, which on a Mac is the same file; the third, every stem
+dithered with the same noise at 16 bits.
 
 ## Limits
 

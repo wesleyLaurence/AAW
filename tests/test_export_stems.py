@@ -161,8 +161,13 @@ def test_a_folder_with_stems_is_kept_unless_replaced_and_old_stems_go(song):
     assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
     daw("set", song, "tracks.bass.gain_db", "0")
     daw("set", song, "tracks.bass.effects.0.bypass", "false")
-    # Dithered at 16 bits, they still sum to the mix within the dither.
     assert out["sum"]["sums_to_mix"] is True
+    # Each stem's dither is its own: the noise two stems carry over their
+    # float selves is not the same noise.
+    floats = ok(song, "--stems", "kick,snare,bass,keys", "--bits", "32", "--to", "Float")
+    noise = [wav(folder / f["file"]) - wav(song.parent / "exports" / "Float" / f["file"]) for f in floats["files"]]
+    assert all(np.std(n) > 1e-6 for n in noise)
+    assert abs(np.corrcoef(noise[0][:, 0], noise[1][:, 0])[0, 1]) < 0.1
 
 
 def test_a_range_of_the_stems_is_cut_from_the_song(song):

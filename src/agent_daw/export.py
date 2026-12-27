@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -83,11 +84,11 @@ def title(project: Path, song: dict) -> str:
     return (project.parent.name if name in ("", "Untitled") else name).replace("/", "-")
 
 
-def write_pcm(path, y, rate: int, bits: int, container: str = "WAV") -> dict:
-    """Writes `y` as PCM at `bits`, dithered at 16; returns what was made."""
+def write_pcm(path, y, rate: int, bits: int, container: str = "WAV", seed: int = 0) -> dict:
+    """Writes `y` as PCM at `bits`, dithered at 16 from `seed`; returns what was made."""
     if bits == 16:
         # Dither of one step, triangular, the same for the same audio.
-        rng = np.random.default_rng(0)
+        rng = np.random.default_rng(seed)
         steps = np.round(y * 32768 + rng.random(y.shape) - rng.random(y.shape))
         steps = np.clip(steps, -32768, 32767).astype(np.int16)
         sf.write(path, steps, rate, subtype="PCM_16", format=container)
@@ -512,11 +513,14 @@ def export_stems(
     # all are made, so a failure leaves the stems that were there before.
     temps = []
     try:
-        for x in stems:
+        for family, x in zip(made["stems"], stems):
             fd, temp = tempfile.mkstemp(dir=to, prefix=".", suffix=".wav")
             os.close(fd)
             temps.append(temp)
-            fmt = write_pcm(temp, x * scale, out_rate, bits)
+            # Each stem's dither of its own, from its family's name, so the
+            # stems' noise adds as noise when they are summed, not in step.
+            seed = zlib.crc32(family["id"].encode())
+            fmt = write_pcm(temp, x * scale, out_rate, bits, seed=seed)
         for temp, target in zip(temps, targets):
             os.replace(temp, target)
     finally:
