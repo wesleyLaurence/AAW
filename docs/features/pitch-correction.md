@@ -51,8 +51,9 @@ the skill could only report the notes that were off, by bar.
   vibrato out, and a short note between two others, all of whose pitches
   are a semitone or more from it, is a note of its own (a 60 ms D between
   two Cs stays a D). A note switches only when the
-  median is half a semitone nearer the next, so a voice between two notes
-  holds the one it took.
+  median is past 60% of the way to the next (a semitone step sung 30 cents
+  flat is the next note), so a voice between two notes holds the one it
+  took.
 - **What it is moved to.** Within a note the pitch is three parts: its
   centre, the mean of the note's pitches since it began, over at most
   0.4 s and up to 100 ms ahead; its drift, the mean of the 100 ms either
@@ -210,7 +211,11 @@ the skill could only report the notes that were off, by bar.
   is made until the new note has one. The seventh found one: turned back
   on in a note, the whole correction came in within 5 ms whatever the
   speed, since it went on being reached while bypassed; bypassed, none is
-  applied now.
+  applied now. The eighth found two: a step of a semitone needed the voice
+  three quarters of the way across, so one sung 30 cents flat was pulled
+  back to the note before, where now past 60% of the way is the next; and
+  a change of the session's rate while playing took over what was heard
+  at the old rate, counted in its frames, where now it starts afresh.
 
 ## Not done
 

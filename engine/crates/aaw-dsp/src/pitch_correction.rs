@@ -62,8 +62,10 @@ const THRESHOLD: f64 = 0.15;
 const GATE: f64 = 1e-3;
 /// How long a note's centre is averaged over, once it has lasted that long.
 const CENTRE_S: f64 = 0.4;
-/// How much nearer another note the median must be to switch to it, in semitones.
-const HYSTERESIS: f64 = 0.5;
+/// How much nearer another note the median must be to switch to it, as a
+/// part of the two notes' distance: 0.2 is past 60% of the way there, a
+/// semitone step sung 30 cents flat, and a vibrato across the middle holds.
+const HYSTERESIS: f64 = 0.2;
 /// How far from the pitch sung around it another pitch may be and still be
 /// the same note's: a vibrato's whole swing, not the next note's.
 const NEIGHBOUR: f64 = 0.9;
@@ -405,7 +407,7 @@ impl PitchCorrection {
             let next = nearest(&self.notes, median);
             // A note the scale no longer has (it changed while playing) gives way at once.
             let kept = self.notes[(t.target as i64).rem_euclid(12) as usize];
-            if !t.voiced || !kept || (next != t.target && (median - next).abs() + HYSTERESIS < (median - t.target).abs()) {
+            if !t.voiced || !kept || (next != t.target && (median - next).abs() + HYSTERESIS * (next - t.target).abs() < (median - t.target).abs()) {
                 t.target = next;
                 t.start = c;
             }
@@ -664,6 +666,11 @@ impl PitchCorrection {
     /// it heard and the delay it reads carry on, the knobs glide, and the
     /// notes are this one's from the next hop on.
     pub fn take_over(&mut self, old: &mut PitchCorrection) {
+        // At another rate (the session's changed while playing) what it heard
+        // is counted in other frames: this one starts afresh.
+        if old.rate != self.rate {
+            return;
+        }
         std::mem::swap(&mut self.ring, &mut old.ring);
         std::mem::swap(&mut self.mono, &mut old.mono);
         std::mem::swap(&mut self.pitches, &mut old.pitches);
@@ -1282,5 +1289,27 @@ mod tests {
         let soon = pitch_at(&y, 48000 + 2400);
         assert!(soon > 69.3, "{soon}");
         assert!((pitch_at(&y, 48000 + 86400) - 69.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_semitone_step_sung_a_little_off_is_the_next_note() {
+        // C, then C# sung 30 cents flat, hard: the C# is a C#.
+        let x = voice(|t| if t < 1.0 { 60.0 } else { 60.7 }, 2.0);
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        assert!((pitch_at(&y, latency(RATE) + (1.5 * RATE) as usize) - 61.0).abs() < 0.03);
+        // And down: C#, then C sung 30 cents sharp.
+        let x = voice(|t| if t < 1.0 { 61.0 } else { 60.3 }, 2.0);
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        assert!((pitch_at(&y, latency(RATE) + (1.5 * RATE) as usize) - 60.0).abs() < 0.03);
+    }
+
+    #[test]
+    fn at_another_rate_it_starts_afresh() {
+        let mut old = device(chromatic(), 0.0, 0.0, 0.0);
+        run(&mut old, &voice(|_| 57.4, 1.0), 512);
+        let mut new = PitchCorrection::new(chromatic(), knob(0.0), knob(0.0), knob(0.0), false, 2.0 * RATE, 512);
+        let ring = new.ring.len();
+        new.take_over(&mut old);
+        assert_eq!((new.ring.len(), new.frames, new.delay), (ring, 0, latency(2.0 * RATE) as f64));
     }
 }
