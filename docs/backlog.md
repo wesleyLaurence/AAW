@@ -226,8 +226,10 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
 - An amp's power stage with sag, a presence knob, a tone stack whose knobs
   interact, mic placement on the cabinet, if a mix needs them
   ([the amp](features/amp.md)).
-- Pitch correction: speed, scale, vibrato and drift, and a note's pitch
-  edited by hand.
+- A note's pitch edited by hand: one sung note moved, its drift or vibrato
+  straightened, offline; formants kept while the pitch moves; the notes
+  taken from a MIDI clip in place of a scale
+  ([pitch correction](features/pitch-correction.md)).
 - Time alignment beyond `daw align`'s two tracks: a fraction of a frame
   applied, a group or a return lined up, and an offset that changes over the
   song ([time alignment](features/time-alignment.md)).

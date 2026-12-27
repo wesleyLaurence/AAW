@@ -38,6 +38,7 @@ tracks:
       - {type: overdrive}
       - {type: amp}
       - {type: exciter}
+      - {type: pitch_correction}
       - {type: utility}
       - {type: analyzer}
       - {type: rack, effects: [{type: utility}]}

@@ -819,6 +819,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -877,6 +878,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1240,6 +1244,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1298,6 +1303,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -1497,6 +1505,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -1555,6 +1564,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2291,6 +2303,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -2349,6 +2362,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -2843,6 +2859,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility"
               },
               "propertyName": "type"
@@ -2898,6 +2915,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3144,6 +3164,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer",
                 "rack": "#/$defs/Rack",
@@ -3202,6 +3223,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"
@@ -3953,6 +3977,100 @@
       "title": "Exciter",
       "type": "object"
     },
+    "PitchCorrection": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pitch_correction",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "root": {
+          "default": "C",
+          "enum": [
+            "C",
+            "C#",
+            "D",
+            "D#",
+            "E",
+            "F",
+            "F#",
+            "G",
+            "G#",
+            "A",
+            "A#",
+            "B"
+          ],
+          "title": "Root",
+          "type": "string"
+        },
+        "scale": {
+          "default": "chromatic",
+          "enum": [
+            "major",
+            "minor",
+            "harmonic_minor",
+            "melodic_minor",
+            "dorian",
+            "phrygian",
+            "lydian",
+            "mixolydian",
+            "locrian",
+            "major_pentatonic",
+            "minor_pentatonic",
+            "blues",
+            "whole_tone",
+            "chromatic"
+          ],
+          "title": "Scale",
+          "type": "string"
+        },
+        "speed_ms": {
+          "default": 20,
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Speed Ms",
+          "type": "number"
+        },
+        "vibrato_percent": {
+          "default": 100,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Vibrato Percent",
+          "type": "number"
+        },
+        "drift_percent": {
+          "default": 50,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Drift Percent",
+          "type": "number"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "PitchCorrection",
+      "type": "object"
+    },
     "Utility": {
       "additionalProperties": false,
       "properties": {
@@ -4378,6 +4496,7 @@
                 "overdrive": "#/$defs/Overdrive",
                 "amp": "#/$defs/Amp",
                 "exciter": "#/$defs/Exciter",
+                "pitch_correction": "#/$defs/PitchCorrection",
                 "utility": "#/$defs/Utility",
                 "analyzer": "#/$defs/Analyzer"
               },
@@ -4434,6 +4553,9 @@
               },
               {
                 "$ref": "#/$defs/Exciter"
+              },
+              {
+                "$ref": "#/$defs/PitchCorrection"
               },
               {
                 "$ref": "#/$defs/Utility"

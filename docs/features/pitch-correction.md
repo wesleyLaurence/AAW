@@ -1,0 +1,133 @@
+# Pitch correction — implemented December 27, 2026
+
+A `pitch_correction` hears one voice's pitch and moves it onto the nearest
+note of a scale: hard and fast, the voice steps from note to note, the
+tuning heard as an effect; slower, keeping its vibrato and some of its
+wander, its notes are only brought onto pitch.
+
+```yaml
+tracks:
+- id: vocal
+  effects:
+  - {type: pitch_correction, root: A, scale: minor}          # tuning not heard
+  - {type: pitch_correction, speed_ms: 0, vibrato_percent: 0, drift_percent: 0}  # heard
+```
+
+It came from the person's mix skill, written from *Zen & the Art of
+Mixing*. The book treats tuning as a job of its own that the mixer is
+sometimes given: tuning meant to be heard is a voice snapped hard to the
+notes with its vibrato and drift flattened, and tuning not meant to be heard
+takes care, fixing only what pulls a listener out of the song. Before this
+the skill could only report the notes that were off, by bar.
+
+## What it does
+
+| Field | Range | Default | What it does |
+|---|---|---|---|
+| `root` | `C` … `B` | `C` | The scale's root |
+| `scale` | the MIDI `scale` effect's 14 | `chromatic` | Which notes the voice is moved to |
+| `speed_ms` | 0…1000 | 20 | How fast the correction reaches the pitch: a time constant, at 0 at once |
+| `vibrato_percent` | 0…100 | 100 | How much of the voice's vibrato is kept |
+| `drift_percent` | 0…100 | 50 | How much of its slow wander around a note's centre is kept |
+
+- **Hearing the pitch.** Every 5 ms the voice's period is found by YIN (de
+  Cheveigné and Kawahara's difference function, normalized by its running
+  mean) on the sum of the channels brought down to about 12 kHz, from 40 to
+  1500 Hz, then refined at the song's rate around the lag found and between
+  frames. A window under -60 dBFS, or one whose best lag is not clearly a
+  period, is unvoiced: a breath, a consonant, a rest. These pass as they
+  came. A pitch more than 2 semitones from the median around it is taken to
+  be a mishearing, an octave, and the median stands for it.
+- **Looking ahead.** The pitch is heard 100 ms ahead of the frame being
+  played, so the decision for a frame sees as far after it as before. The
+  note is the scale's nearest to the median pitch over that span: a median
+  keeps the edge of a change of note where it is, and a span of about a
+  vibrato's cycle takes the vibrato out. A note switches only when the
+  median is half a semitone nearer the next, so a voice between two notes
+  holds the one it took.
+- **What it is moved to.** Within a note the pitch is three parts: its
+  centre, the mean of the note's pitches since it began, over at most
+  0.4 s and up to 100 ms ahead; its drift, the mean of the 100 ms either
+  side less the centre; and its vibrato, the rest. The centre goes onto the
+  note, `drift_percent` of the drift and `vibrato_percent` of the vibrato
+  stay, and `speed_ms` smooths the correction toward that. Only pitches
+  within 0.75 semitones of the note count as the note's, so the next note
+  is not averaged into the end of this one.
+- **Moving it.** The input goes through a delay read faster or slower than
+  it is written; read faster, its pitch goes up and the delay shrinks. When
+  the delay has moved a period (at least 4 ms) from where it rests, it
+  jumps back by a whole number of periods, adjusted by up to 5% to where
+  the two readings line up best, between frames, over a crossfade a period
+  long (4 ms at least). For a voice the join is a period repeated or left
+  out. Between frames the input is read through a 16-tap Kaiser-windowed
+  sinc. Sines from 110 to 1320 Hz, 20 to 45 cents off, come out on their
+  notes within 0.1 cent, with what else there is more than 60 dB under the
+  note in every 50 ms, joins and all.
+- **The formants move with the pitch,** as on a tape run faster: 6% for a
+  semitone. A correction of a quarter tone is not heard as a change of
+  voice; one of two semitones is.
+- **It is 130 ms late** (6260 frames at 48 kHz), the span ahead and the
+  window heard, and the renderer makes up for it. The delay rests there:
+  with nothing to correct, as in silence or a click, the output is the
+  input that late, bit for bit.
+- **One voice.** The channels are heard as one and moved together: a
+  stereo lead is moved as one, a silent channel stays silent. Chords, a
+  choir or a mix have no one period, and come out with their notes moved
+  together or not at all.
+- **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide. A
+  change of `root` or `scale` is another device, which the program fades
+  to.
+- **Measured on 30 seconds of a sung acapella** (a scratch copy), made 35
+  cents sharp throughout. The pitch's median distance from the nearest
+  semitone went from +30 cents to +3 with the defaults and +1.7 hard
+  (`speed_ms` 0, `vibrato_percent` 0, `drift_percent` 0). Its level moved
+  under 0.01 dB, and what is above 4, 8 and 12 kHz under 0.1 dB. Nobody
+  has listened to it yet.
+- **The cost.** On this Mac the 30 seconds rendered in 2 s, the song and
+  its track included.
+- **The agent** adds one with `daw effect add SONG tracks.T --type
+  pitch_correction`; `daw describe effects.pitch_correction` says what it
+  does. The app's panel is drawn from `describe`.
+
+## Decisions
+
+- **A delay read at another speed, not a phase vocoder or PSOLA.** A
+  vocoder smears the transients a voice's consonants are made of. PSOLA keeps the
+  formants, but needs each period's mark, and a wrong mark is a click. The
+  delay keeps the sound whole between joins, and the joins fall a whole
+  period apart where the voice repeats itself. The formants moving with
+  the pitch is the cost, small for the corrections tuning makes.
+- **Joins found between frames, by a cosine.** At first a jump was a
+  whole number of frames, and a sine at 880 Hz, 54.5 frames a period, was
+  joined up to half a frame out of phase. Between frames by a parabola
+  through the correlation's top, a short period was still off by a few
+  thousandths of a frame: at 1318 Hz, 36 frames a period, each join left
+  something 56 dB under the note. A cosine of the period through the same
+  three points is exact for a sine, and leaves it more than 63 dB under.
+  The period itself is refined the same way.
+- **A sinc between frames, not a cubic.** The delay is read between frames
+  nearly always, and a cubic's loss in the top end changes with where
+  between them: on the acapella it took 0.4 dB off what is above 8 kHz.
+  The sinc's is under 0.1.
+- **Looking ahead 100 ms.** At first the note was decided from the pitch
+  so far, and a voice between two notes with a vibrato flipped between
+  them on each cycle. Telling a vibrato from a change of note from the
+  past alone takes a smoothing, and a smoothing slow enough would hold
+  each new note back toward the last for as long. Hearing ahead lets a
+  median decide at the change itself. The latency is compensated, as a limiter's look-ahead is; it
+  would only be felt by someone singing into it while recording.
+- **Root and scale as the MIDI `scale` effect's.** The same names and the
+  same 14 scales, so a song tuned to A minor names it once the same way.
+  The default is `chromatic`, which needs no root.
+- **The defaults keep the vibrato and half the drift.** The book's
+  unheard tuning: notes brought onto pitch with the voice's own movement
+  left. The heard effect is three fields set to 0, which `describe` says.
+
+## Not done
+
+- A note's pitch edited by hand: one sung note moved, its drift or its
+  vibrato straightened, its timing moved, offline in the way of Melodyne.
+- Formants kept where they are while the pitch moves.
+- The notes taken from a MIDI clip in place of a scale, so a melody known in
+  advance is what the voice is moved to.
+- A reference other than A at 440 Hz.

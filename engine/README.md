@@ -132,7 +132,11 @@ stream is cut into blocks, and processing never allocates.
   four or eight times the rate through the clipper's kernels, then its tone
   knobs and a cabinet as equalizer bands. So is the exciter (`exciter.rs`):
   a band made an analytic signal by Niemitalo's allpass pair, its angle
-  multiplied at four times the rate through the same kernels. So is the
+  multiplied at four times the rate through the same kernels. So is pitch
+  correction (`pitch_correction.rs`): YIN heard 100 ms ahead, the note
+  chosen by a median over the span, and a delay read faster or slower
+  through a windowed sinc, jumping by whole periods lined up between frames.
+  So is the
   limiter's `true_peak` (`truepeak.rs`): the level between the samples as a
   render's report estimates it, through the filter of `resample_poly(x, 4,
   1)` a frame at a time, with the limiter's window 19 frames longer so that

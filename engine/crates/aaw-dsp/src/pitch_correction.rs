@@ -1,0 +1,825 @@
+//! Pitch correction: one voice's pitch heard, and moved to the nearest note
+//! of a scale.
+//!
+//! **Hearing the pitch.** Every `HOP_S` the voice's period is found, by
+//! YIN (de Cheveigné and Kawahara's difference function, normalized by its
+//! mean so far) on the sum of the channels brought down to about 12 kHz,
+//! then refined at the song's rate around the lag found. A window that is
+//! too quiet, or whose best lag is not clearly periodic, is unvoiced: a
+//! breath, a consonant, a rest.
+//!
+//! **Looking ahead.** The pitch is heard `LOOK_S` ahead of the frame being
+//! played, so what is decided for a frame sees as far after it as before.
+//! The note is the nearest of the scale to the median pitch of that span:
+//! a median keeps the edge of a change of note where it is, and a span the
+//! length of a vibrato's cycle takes the vibrato out. A note switches only
+//! when the median is half a semitone nearer the next, so a voice between
+//! two does not flip.
+//!
+//! **What it is moved to.** Within a note the pitch is split three ways:
+//! its centre (its mean since the note began, over at most `CENTRE_S`), its
+//! drift (the mean of the span around the frame, less the centre: the slow
+//! wander) and its vibrato (what is left: what moves faster). The centre is
+//! moved onto the note, the drift is kept by `drift_percent` and the vibrato
+//! by `vibrato_percent`, and the correction that makes it so is reached with
+//! a time constant of `speed_ms`, at 0 at once. Hard and fast, with neither
+//! kept, the voice steps from note to note, the tuning heard as an effect;
+//! slower, with both, the notes are only brought onto pitch.
+//!
+//! **Moving it.** The input goes through a delay that is read faster or
+//! slower than it is written: read faster, its pitch goes up and the delay
+//! shrinks, read between frames through a windowed sinc. When the delay has
+//! moved a period or more from where it rests it jumps back by a whole
+//! number of periods, the length that lines the two readings up best,
+//! crossfaded, so for a voice the join is a period repeated or left out,
+//! not heard. The formants move with the pitch, as
+//! they do on a tape run faster: a semitone moves them 6%.
+//!
+//! The device is `latency(rate)` frames late, which the renderer makes up
+//! for; the delay rests there. With nothing to correct it is the input that
+//! late, bit for bit.
+
+use crate::biquad::{butter, Cascade};
+use crate::envelope::Knob;
+use crate::{Clock, Frame};
+use std::f64::consts::PI;
+
+/// The lowest and highest pitches heard.
+pub const FLOOR_HZ: f64 = 40.0;
+pub const CEILING_HZ: f64 = 1500.0;
+
+/// The rate the period is first found at.
+const ANALYSIS_HZ: f64 = 12000.0;
+/// How often the pitch is heard.
+const HOP_S: f64 = 0.005;
+/// How far ahead of the frame played the pitch is heard, and so how far
+/// either side of it a note is judged.
+pub const LOOK_S: f64 = 0.1;
+/// YIN's threshold: a lag whose normalized difference is under it is a period.
+const THRESHOLD: f64 = 0.15;
+/// A window quieter than this, RMS, is unvoiced (-60 dBFS).
+const GATE: f64 = 1e-3;
+/// How long a note's centre is averaged over, once it has lasted that long.
+const CENTRE_S: f64 = 0.4;
+/// How much nearer another note the median must be to switch to it, in semitones.
+const HYSTERESIS: f64 = 0.5;
+/// How far from its note a pitch may be and still count as the note's.
+const NEAR: f64 = 0.75;
+/// A pitch this far from the median is a mishearing (an octave), and the
+/// median is taken for it.
+const ASTRAY: f64 = 2.0;
+/// Hops unvoiced before the correction lets go: a dropout of the detector
+/// inside a note is held over.
+const HOLD: usize = 3;
+/// How fast the correction lets go once a voice stops.
+const RELEASE_S: f64 = 0.03;
+/// The most a pitch is moved, in semitones.
+const MOST: f64 = 4.0;
+/// The taps of the interpolation between frames, and the phases of its table.
+const TAPS: usize = 16;
+const PHASES: usize = 512;
+
+/// A Kaiser-windowed sinc (beta 7, cut at 90% of half the rate) for each of
+/// `PHASES + 1` points between frames: the taps for the frames from 7 before
+/// to 8 after, each phase's summing to 1.
+fn interpolation() -> Vec<[f64; TAPS]> {
+    let half = (TAPS / 2) as f64;
+    let (cut, beta) = (0.9, 7.0);
+    let i0 = crate::resample::i0;
+    (0..=PHASES)
+        .map(|phase| {
+            let t = phase as f64 / PHASES as f64;
+            let mut taps: [f64; TAPS] = std::array::from_fn(|k| {
+                let x = k as f64 - (half - 1.0) - t;
+                let sinc = if x == 0.0 { 1.0 } else { (PI * cut * x).sin() / (PI * cut * x) };
+                let r = (x / half).clamp(-1.0, 1.0);
+                cut * sinc * i0(beta * (1.0 - r * r).sqrt()) / i0(beta)
+            });
+            let sum: f64 = taps.iter().sum();
+            taps.iter_mut().for_each(|v| *v /= sum);
+            taps
+        })
+        .collect()
+}
+
+/// The longest period, in frames.
+fn longest(rate: f64) -> usize {
+    (rate / FLOOR_HZ).ceil() as usize
+}
+
+/// The analysis rate's factor, and the frames of a hop.
+fn steps(rate: f64) -> (usize, usize) {
+    let factor = ((rate / ANALYSIS_HZ).round() as usize).max(1);
+    let hop = ((HOP_S * rate / factor as f64).round() as usize).max(1);
+    (factor, hop * factor)
+}
+
+/// Hops looked ahead.
+fn ahead_hops() -> usize {
+    (LOOK_S / HOP_S).round() as usize
+}
+
+/// Frames between the newest frame and the middle of the window heard: the
+/// window reaches a longest period and a lag either side of its middle.
+fn reach(rate: f64) -> usize {
+    longest(rate) + steps(rate).0 + 16
+}
+
+/// Frames by which the device delays its input: the window heard, the hops
+/// looked ahead and the one being played. The delay rests there, with room
+/// for a period's jump either way.
+pub fn latency(rate: f64) -> usize {
+    reach(rate) + (ahead_hops() + 1) * steps(rate).1
+}
+
+/// The notes of a scale: which of the twelve pitch classes, C first.
+pub fn classes(root: i64, degrees: &[i64]) -> [bool; 12] {
+    let mut out = [false; 12];
+    for d in degrees {
+        out[(root + d).rem_euclid(12) as usize] = true;
+    }
+    out
+}
+
+/// The note of `notes` nearest `pitch`, in semitones from MIDI 0; halfway
+/// between two goes down.
+fn nearest(notes: &[bool; 12], pitch: f64) -> f64 {
+    let base = pitch.round() as i64;
+    let mut best: Option<i64> = None;
+    for k in base - 7..=base + 7 {
+        if notes[k.rem_euclid(12) as usize] && best.is_none_or(|b| (pitch - k as f64).abs() < (pitch - b as f64).abs()) {
+            best = Some(k);
+        }
+    }
+    best.map_or(pitch.round(), |b| b as f64)
+}
+
+/// What has been decided of the voice so far, for the hop being played.
+#[derive(Clone, Copy, Debug)]
+struct Track {
+    voiced: bool,
+    /// Hops unvoiced since it last was.
+    quiet: usize,
+    /// The note and the hop it began at.
+    target: f64,
+    start: usize,
+    /// The correction wanted, and the one reached, in semitones.
+    wanted: f64,
+    applied: f64,
+    /// The last period, in frames.
+    period: f64,
+}
+
+/// A jump of the delay, crossfaded: where the reading it leaves was, and the
+/// frames left of the fade.
+#[derive(Clone, Copy, Debug)]
+struct Fade {
+    old: f64,
+    left: usize,
+    length: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct PitchCorrection {
+    rate: f64,
+    notes: [bool; 12],
+    latency: usize,
+    longest: usize,
+    reach: usize,
+    /// The input: a ring.
+    ring: Vec<Frame>,
+    frames: usize,
+    /// The interpolation's taps at each phase between frames.
+    kernel: Vec<[f64; TAPS]>,
+    /// The lowpass before the analysis rate, and that rate's factor.
+    down: Cascade,
+    factor: usize,
+    /// The channels' sum at the analysis rate: a ring.
+    mono: Vec<f64>,
+    analysed: usize,
+    /// Frames of a hop at the song's rate.
+    hop: usize,
+    /// The window and the lags at the analysis rate.
+    window: usize,
+    lags: (usize, usize),
+    difference: Vec<f64>,
+    /// Each hop's pitch in semitones (NaN unvoiced) and period: rings.
+    pitches: Vec<f64>,
+    periods: Vec<f64>,
+    hops: usize,
+    /// Hops looked ahead, and that a centre is the mean of at most.
+    ahead: usize,
+    centre: usize,
+    span: Vec<f64>,
+    track: Track,
+    /// The correction at the start and at the end of the hop being played.
+    from: f64,
+    to: f64,
+    at: usize,
+    /// The delay being read, in frames.
+    delay: f64,
+    fade: Option<Fade>,
+    pub speed: Knob,
+    pub vibrato: Knob,
+    pub drift: Knob,
+    values: [Vec<f64>; 3],
+}
+
+impl PitchCorrection {
+    pub fn new(notes: [bool; 12], speed: Knob, vibrato: Knob, drift: Knob, rate: f64, max_block: usize) -> PitchCorrection {
+        let (factor, hop) = steps(rate);
+        let analysis = rate / factor as f64;
+        let latency = latency(rate);
+        let longest = longest(rate);
+        let window = (analysis / FLOOR_HZ).ceil() as usize;
+        let lags = ((analysis / CEILING_HZ).floor().max(2.0) as usize, (analysis / FLOOR_HZ).ceil() as usize);
+        let ahead = ahead_hops();
+        let centre = (CENTRE_S / HOP_S).round() as usize;
+        PitchCorrection {
+            rate,
+            notes,
+            latency,
+            longest,
+            reach: reach(rate),
+            ring: vec![[0.0; 2]; (latency + 4 * longest + 64).next_power_of_two()],
+            frames: 0,
+            kernel: interpolation(),
+            down: Cascade::new(butter(4, 0.4 * analysis, false, rate)),
+            factor,
+            mono: vec![0.0; (2 * (window + lags.1) + 16).next_power_of_two()],
+            analysed: 0,
+            hop,
+            window,
+            lags,
+            difference: vec![0.0; lags.1 + 2],
+            pitches: vec![f64::NAN; (centre + 2 * ahead + 4).next_power_of_two()],
+            periods: vec![0.0; (centre + 2 * ahead + 4).next_power_of_two()],
+            hops: 0,
+            ahead,
+            centre,
+            span: Vec::with_capacity(2 * ahead + 1),
+            track: Track { voiced: false, quiet: 0, target: 0.0, start: 0, wanted: 0.0, applied: 0.0, period: 0.0 },
+            from: 0.0,
+            to: 0.0,
+            at: 0,
+            delay: latency as f64,
+            fade: None,
+            speed,
+            vibrato,
+            drift,
+            values: [0; 3].map(|_| vec![0.0; max_block]),
+        }
+    }
+
+    /// The channels' sum, halved, of the input frame `i`.
+    #[inline]
+    fn mid(&self, i: usize) -> f64 {
+        let f = self.ring[i & (self.ring.len() - 1)];
+        0.5 * (f[0] + f[1])
+    }
+
+    /// The period, at the analysis rate, of the window centred on analysis
+    /// frame `centre`, or none if it is unvoiced.
+    fn yin(&mut self, centre: usize) -> Option<f64> {
+        let (n, (low, high)) = (self.window, self.lags);
+        let mm = self.mono.len() - 1;
+        let start = centre.wrapping_sub((n + high) / 2);
+        let x = |j: usize| self.mono[start.wrapping_add(j) & mm];
+        let energy: f64 = (0..n).map(|j| x(j) * x(j)).sum();
+        if energy < GATE * GATE * n as f64 {
+            return None;
+        }
+        let mut sum = 0.0;
+        self.difference[0] = 1.0;
+        for tau in 1..=high {
+            let mut d = 0.0;
+            for j in 0..n {
+                let v = x(j) - x(j + tau);
+                d += v * v;
+            }
+            sum += d;
+            self.difference[tau] = if sum > 0.0 { d * tau as f64 / sum } else { 1.0 };
+        }
+        let d = &self.difference;
+        let mut tau = (low..=high).find(|&t| d[t] < THRESHOLD)?;
+        while tau < high && d[tau + 1] < d[tau] {
+            tau += 1;
+        }
+        Some(tau as f64 + parabola(d[tau - 1], d[tau], d[tau.min(high - 1) + 1]))
+    }
+
+    /// The period near `guess` frames, at the song's rate, of the window
+    /// centred on frame `centre`.
+    fn refine(&self, centre: usize, guess: f64) -> f64 {
+        let reach = self.factor + 1;
+        let low = (guess.floor() as usize).saturating_sub(reach).max(2);
+        let high = (guess.ceil() as usize + reach).min(self.longest + reach);
+        let n = self.longest;
+        let start = centre.wrapping_sub((n + high) / 2);
+        let d = |l: usize| -> f64 {
+            (0..n)
+                .map(|j| {
+                    let v = self.mid(start.wrapping_add(j)) - self.mid(start.wrapping_add(j + l));
+                    v * v
+                })
+                .sum()
+        };
+        let (mut best, mut values) = (1, [f64::MAX; 3]);
+        let mut window = [d(low - 1), d(low), 0.0];
+        for l in low..=high {
+            window[2] = d(l + 1);
+            if window[1] < values[1] {
+                (best, values) = (l, window);
+            }
+            window = [window[1], window[2], 0.0];
+        }
+        best as f64 + crest(-values[0], -values[1], -values[2], best as f64)
+    }
+
+    /// Hears the newest hop's pitch, and decides the correction for the
+    /// hop `ahead` before it, at the end of the hop to be played.
+    fn analyse(&mut self, speed_ms: f64, vibrato: f64, drift: f64) {
+        let hop_s = self.hop as f64 / self.rate;
+        let centre = (self.frames - 1).wrapping_sub(self.reach);
+        let lag = self.yin(self.analysed.wrapping_sub(1).wrapping_sub(self.reach / self.factor));
+        let period = lag.map(|l| self.refine(centre, l * self.factor as f64)).filter(|p| p.is_finite() && *p > 1.0);
+        let pm = self.pitches.len() - 1;
+        let k = self.hops;
+        self.hops += 1;
+        self.pitches[k & pm] = period.map_or(f64::NAN, |p| 69.0 + 12.0 * (self.rate / p / 440.0).log2());
+        self.periods[k & pm] = period.unwrap_or(0.0);
+        let Some(c) = k.checked_sub(self.ahead) else { return };
+        let pitch = |j: usize| self.pitches[j & pm];
+        self.span.clear();
+        for j in c.saturating_sub(self.ahead)..=k {
+            if !pitch(j).is_nan() {
+                self.span.push(pitch(j));
+            }
+        }
+        let now = pitch(c);
+        let t = &mut self.track;
+        if now.is_nan() || self.span.is_empty() {
+            t.quiet += 1;
+            if t.quiet > HOLD {
+                t.voiced = false;
+                t.wanted = 0.0;
+            }
+        } else {
+            self.span.sort_unstable_by(f64::total_cmp);
+            let median = self.span[self.span.len() / 2];
+            let astray = (now - median).abs() > ASTRAY;
+            let now = if astray { median } else { now };
+            let next = nearest(&self.notes, median);
+            if !t.voiced || (next != t.target && (median - next).abs() + HYSTERESIS < (median - t.target).abs()) {
+                t.target = next;
+                t.start = c;
+            }
+            t.voiced = true;
+            t.quiet = 0;
+            // A mishearing's period is not the voice's: the joins keep the last.
+            if !astray && self.periods[c & pm] > 0.0 {
+                t.period = self.periods[c & pm];
+            }
+            // The note's own pitches: from its start, near it.
+            let mean = |from: usize| {
+                let (mut sum, mut n) = (0.0, 0);
+                for j in from.max(t.start)..=k {
+                    let p = pitch(j);
+                    if (p - t.target).abs() <= NEAR {
+                        sum += p;
+                        n += 1;
+                    }
+                }
+                if n == 0 { now } else { sum / n as f64 }
+            };
+            let slow = mean(c.saturating_sub(self.ahead));
+            let middle = mean(c.saturating_sub(self.centre));
+            let out = t.target + drift * (slow - middle) + vibrato * (now - slow);
+            t.wanted = (out - now).clamp(-MOST, MOST);
+        }
+        let tau = if t.voiced { speed_ms / 1000.0 } else { (speed_ms / 1000.0).max(RELEASE_S) };
+        t.applied = if tau <= 0.0 { t.wanted } else { t.applied + (1.0 - (-hop_s / tau).exp()) * (t.wanted - t.applied) };
+    }
+
+    /// The input `delay` frames before the newest, between frames.
+    #[inline]
+    fn read(&self, delay: f64) -> Frame {
+        let rm = self.ring.len() - 1;
+        let pos = (self.frames - 1) as f64 - delay;
+        let i = pos.floor();
+        let t = pos - i;
+        let i = i as usize;
+        if t == 0.0 {
+            return self.ring[i & rm];
+        }
+        let at = t * PHASES as f64;
+        let phase = (at as usize).min(PHASES - 1);
+        let w = at - phase as f64;
+        let (a, b) = (&self.kernel[phase], &self.kernel[phase + 1]);
+        let first = i.wrapping_sub(TAPS / 2 - 1);
+        let mut out = [0.0; 2];
+        for k in 0..TAPS {
+            let tap = a[k] + (b[k] - a[k]) * w;
+            let f = self.ring[first.wrapping_add(k) & rm];
+            out[0] += f[0] * tap;
+            out[1] += f[1] * tap;
+        }
+        out
+    }
+
+    /// The jump near `guess` frames that lines the input read at `delay` up
+    /// best with the input read at `delay - jump`, over `span`: the best
+    /// whole frame, then between frames.
+    fn jump(&self, delay: f64, guess: f64, period: f64, span: usize) -> f64 {
+        let reach = ((0.05 * period).round() as i64).max(2);
+        let from = (self.frames - 1).wrapping_sub(delay.round() as usize);
+        let score = |j: i64| {
+            let to = from.wrapping_add_signed(j as isize);
+            let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+            for k in 0..span {
+                let a = self.mid(from.wrapping_sub(k));
+                let b = self.mid(to.wrapping_sub(k));
+                ab += a * b;
+                aa += a * a;
+                bb += b * b;
+            }
+            if aa > 0.0 && bb > 0.0 { ab / (aa * bb).sqrt() } else { 0.0 }
+        };
+        let centre = guess.round() as i64;
+        let mut best = (f64::NEG_INFINITY, centre);
+        for j in (centre - reach..=centre + reach).filter(|j| *j != 0) {
+            let s = score(j);
+            if s > best.0 {
+                best = (s, j);
+            }
+        }
+        // The peak of the correlation, between frames.
+        let j = best.1;
+        if j - 1 != 0 && j + 1 != 0 {
+            j as f64 + crest(score(j - 1), best.0, score(j + 1), period)
+        } else {
+            j as f64
+        }
+    }
+
+    pub fn process(&mut self, x: &mut [Frame], clock: Clock) {
+        let n = x.len();
+        let mut values = std::mem::take(&mut self.values);
+        let [speeds, vibratos, drifts] = &mut values;
+        self.speed.fill(clock.frame, clock.step, &mut speeds[..n]);
+        self.vibrato.fill(clock.frame, clock.step, &mut vibratos[..n]);
+        self.drift.fill(clock.frame, clock.step, &mut drifts[..n]);
+        let (rm, mm) = (self.ring.len() - 1, self.mono.len() - 1);
+        let rest = self.latency as f64;
+        for i in 0..n {
+            let input = x[i];
+            self.ring[self.frames & rm] = input;
+            self.frames = self.frames.wrapping_add(1);
+            let low = self.down.tick([0.5 * (input[0] + input[1]), 0.0])[0];
+            if self.frames % self.factor == 0 {
+                self.mono[self.analysed & mm] = low;
+                self.analysed = self.analysed.wrapping_add(1);
+            }
+            if self.frames % self.hop == 0 {
+                self.analyse(speeds[i].max(0.0), vibratos[i].clamp(0.0, 100.0) / 100.0, drifts[i].clamp(0.0, 100.0) / 100.0);
+                self.from = self.to;
+                self.to = self.track.applied;
+                self.at = 0;
+            }
+            self.at += 1;
+            let c = self.from + (self.to - self.from) * (self.at as f64 / self.hop as f64);
+            let ratio = if c == 0.0 { 1.0 } else { (c / 12.0).exp2() };
+            x[i] = match self.fade {
+                None => self.read(self.delay),
+                Some(f) => {
+                    let w = 0.5 - 0.5 * (PI * (f.length - f.left) as f64 / f.length as f64).cos();
+                    let (old, new) = (self.read(f.old), self.read(self.delay));
+                    [old[0] + (new[0] - old[0]) * w, old[1] + (new[1] - old[1]) * w]
+                }
+            };
+            self.delay += 1.0 - ratio;
+            if let Some(f) = &mut self.fade {
+                f.old += 1.0 - ratio;
+                f.left -= 1;
+                if f.left == 0 {
+                    self.fade = None;
+                }
+            }
+            let period = if self.track.period > 0.0 { self.track.period } else { 0.01 * self.rate };
+            let limit = period.max(0.004 * self.rate);
+            let off = self.delay - rest;
+            if self.fade.is_none() && off.abs() > limit {
+                let length = (period.clamp(0.004 * self.rate, self.longest as f64).round() as usize).max(1);
+                let guess = (off / period).round() * period;
+                let jump = self.jump(self.delay, guess, period, length);
+                self.fade = Some(Fade { old: self.delay, left: length, length });
+                self.delay -= jump;
+            }
+        }
+        self.values = values;
+    }
+
+    /// Continues from `old`, which has the same scale: what it heard and the
+    /// delay it reads carry on, and the knobs glide.
+    pub fn take_over(&mut self, old: &mut PitchCorrection) {
+        std::mem::swap(&mut self.ring, &mut old.ring);
+        std::mem::swap(&mut self.mono, &mut old.mono);
+        std::mem::swap(&mut self.pitches, &mut old.pitches);
+        std::mem::swap(&mut self.periods, &mut old.periods);
+        self.down.take_over(&old.down);
+        self.frames = old.frames;
+        self.analysed = old.analysed;
+        self.hops = old.hops;
+        self.track = old.track;
+        self.from = old.from;
+        self.to = old.to;
+        self.at = old.at;
+        self.delay = old.delay;
+        self.fade = old.fade;
+        self.speed.take_over(&old.speed);
+        self.vibrato.take_over(&old.vibrato);
+        self.drift.take_over(&old.drift);
+    }
+}
+
+/// Where the most of three values a frame apart lies, from the middle one,
+/// for a curve that is a cosine of `period` frames near its top: exact for
+/// a sine, where a parabola is off by a few thousandths of a frame at a
+/// short period, enough to be heard at a join.
+fn crest(a: f64, b: f64, c: f64, period: f64) -> f64 {
+    let w = 2.0 * PI / period.max(3.0);
+    let (x, y) = ((c - a) * (1.0 - w.cos()), (2.0 * b - a - c) * w.sin());
+    if y <= 0.0 {
+        return parabola(-a, -b, -c);
+    }
+    ((x / y).atan() / w).clamp(-0.5, 0.5)
+}
+
+/// Where the least of three equally spaced values lies, from the middle one.
+fn parabola(a: f64, b: f64, c: f64) -> f64 {
+    let den = a - 2.0 * b + c;
+    if den.abs() < 1e-12 {
+        0.0
+    } else {
+        (0.5 * (a - c) / den).clamp(-0.5, 0.5)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::envelope::Param;
+
+    const RATE: f64 = 48000.0;
+    const CHROMATIC: [i64; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+    fn clock() -> Clock {
+        Clock { frame: 0, step: 1, total: 1 << 40 }
+    }
+
+    fn knob(v: f64) -> Knob {
+        Knob::new(Param::fixed(v), 0)
+    }
+
+    fn device(notes: [bool; 12], speed: f64, vibrato: f64, drift: f64) -> PitchCorrection {
+        PitchCorrection::new(notes, knob(speed), knob(vibrato), knob(drift), RATE, 512)
+    }
+
+    fn run(d: &mut PitchCorrection, x: &[Frame], block: usize) -> Vec<Frame> {
+        let mut out = x.to_vec();
+        for chunk in out.chunks_mut(block) {
+            d.process(chunk, clock());
+        }
+        out
+    }
+
+    /// A voice-like tone: a fundamental following `pitch` (semitones from
+    /// MIDI 0, a function of seconds) and its next five harmonics, falling.
+    fn voice(pitch: impl Fn(f64) -> f64, seconds: f64) -> Vec<Frame> {
+        let mut phase = 0.0;
+        (0..(seconds * RATE) as usize)
+            .map(|i| {
+                let hz = 440.0 * ((pitch(i as f64 / RATE) - 69.0) / 12.0).exp2();
+                phase += 2.0 * PI * hz / RATE;
+                let v: f64 = (1..=6).map(|k| (k as f64 * phase).sin() / k as f64).sum::<f64>() * 0.2;
+                [v, v]
+            })
+            .collect()
+    }
+
+    /// The pitch in semitones of `y` around frame `at`, by a YIN of its own
+    /// (not the device's): the first lag whose normalized difference dips
+    /// under 0.1.
+    fn pitch_at(y: &[Frame], at: usize) -> f64 {
+        let n = 2048;
+        let start = at - n / 2;
+        let d = |l: usize| -> f64 { (0..n).map(|j| (y[start + j][0] - y[start + j + l][0]).powi(2)).sum() };
+        let mut ds = vec![1.0; 1302];
+        let mut sum = 0.0;
+        for l in 1..1302 {
+            let v = d(l);
+            sum += v;
+            ds[l] = v * l as f64 / sum;
+        }
+        let mut l = (25..1300).find(|&l| ds[l] < 0.1).expect("a period");
+        while ds[l + 1] < ds[l] {
+            l += 1;
+        }
+        let p = l as f64 + parabola(ds[l - 1], ds[l], ds[l + 1]);
+        69.0 + 12.0 * (RATE / p / 440.0).log2()
+    }
+
+    fn chromatic() -> [bool; 12] {
+        classes(0, &CHROMATIC)
+    }
+
+    #[test]
+    fn silence_and_a_click_pass_late_by_the_latency_bit_for_bit() {
+        let mut x = vec![[0.0; 2]; 20000];
+        x[3000] = [0.7, -0.2];
+        x[9000] = [0.1, 0.0];
+        let mut d = device(chromatic(), 0.0, 0.0, 0.0);
+        let y = run(&mut d, &x, 333);
+        let l = latency(RATE);
+        for i in 0..x.len() {
+            let want = if i >= l { x[i - l] } else { [0.0; 2] };
+            assert_eq!(y[i], want, "frame {i}");
+        }
+    }
+
+    #[test]
+    fn a_sharp_note_is_brought_onto_its_note() {
+        for (note, cents) in [(69.0, 30.0), (57.0, -40.0), (45.0, 25.0), (76.0, -20.0), (33.0, 35.0)] {
+            let x = voice(|_| note + cents / 100.0, 1.5);
+            let mut d = device(chromatic(), 0.0, 0.0, 0.0);
+            let y = run(&mut d, &x, 512);
+            let got = pitch_at(&y, 60000);
+            assert!((got - note).abs() < 0.03, "note {note} {cents:+} cents: {got}");
+        }
+    }
+
+    #[test]
+    fn a_note_in_tune_stays() {
+        let x = voice(|_| 64.0, 1.0);
+        let mut d = device(chromatic(), 20.0, 100.0, 100.0);
+        let y = run(&mut d, &x, 512);
+        assert!((pitch_at(&y, 30000) - 64.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_scale_picks_the_nearest_of_its_notes() {
+        // C major: a C# 10 cents sharp is nearer D than C.
+        let major = classes(0, &[0, 2, 4, 5, 7, 9, 11]);
+        let x = voice(|_| 61.1, 1.5);
+        let y = run(&mut device(major, 0.0, 0.0, 0.0), &x, 512);
+        assert!((pitch_at(&y, 60000) - 62.0).abs() < 0.03);
+        // D major's root moved: the same pitch is C#.
+        let d_major = classes(2, &[0, 2, 4, 5, 7, 9, 11]);
+        let y = run(&mut device(d_major, 0.0, 0.0, 0.0), &x, 512);
+        assert!((pitch_at(&y, 60000) - 61.0).abs() < 0.03);
+    }
+
+    #[test]
+    fn the_speed_is_how_fast_the_note_is_reached() {
+        // A tone 40 cents flat: at 0 ms on the note at once; at 200 ms part way
+        // after 100 ms, and there after a second.
+        let x = voice(|_| 68.6, 2.0);
+        let onset = latency(RATE) + (0.06 * RATE) as usize;
+        let at = |speed: f64, after: f64| {
+            let y = run(&mut device(chromatic(), speed, 0.0, 0.0), &x, 512);
+            pitch_at(&y, onset + (after * RATE) as usize)
+        };
+        assert!((at(0.0, 0.1) - 69.0).abs() < 0.03);
+        let part = at(200.0, 0.1);
+        assert!(part > 68.65 && part < 68.9, "{part}");
+        assert!((at(200.0, 1.3) - 69.0).abs() < 0.03);
+    }
+
+    /// A pitch track of `y`, every 10 ms from 0.4 s on.
+    fn track(y: &[Frame]) -> Vec<f64> {
+        (((0.4 * RATE) as usize)..y.len() - 4000).step_by(480).map(|i| pitch_at(y, i)).collect()
+    }
+
+    fn mean(v: &[f64]) -> f64 {
+        v.iter().sum::<f64>() / v.len() as f64
+    }
+
+    fn depth(v: &[f64]) -> f64 {
+        let m = mean(v);
+        (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt() * 2f64.sqrt()
+    }
+
+    #[test]
+    fn vibrato_is_kept_or_flattened() {
+        // An A 20 cents sharp with a 5.5 Hz vibrato of 40 cents.
+        let x = voice(|t| 69.2 + 0.4 * (2.0 * PI * 5.5 * t).sin(), 3.0);
+        let kept = track(&run(&mut device(chromatic(), 0.0, 100.0, 100.0), &x, 512));
+        assert!((mean(&kept) - 69.0).abs() < 0.05, "{}", mean(&kept));
+        assert!((depth(&kept) - 0.4).abs() < 0.08, "{}", depth(&kept));
+        let flat = track(&run(&mut device(chromatic(), 0.0, 0.0, 100.0), &x, 512));
+        assert!((mean(&flat) - 69.0).abs() < 0.05, "{}", mean(&flat));
+        assert!(depth(&flat) < 0.08, "{}", depth(&flat));
+    }
+
+    #[test]
+    fn drift_is_kept_or_held_on_the_note() {
+        // A 0.6 Hz wander of 30 cents around an A.
+        let x = voice(|t| 69.0 + 0.3 * (2.0 * PI * 0.6 * t).sin(), 4.0);
+        let kept = track(&run(&mut device(chromatic(), 0.0, 100.0, 100.0), &x, 512));
+        assert!(depth(&kept) > 0.15, "{}", depth(&kept));
+        let held = track(&run(&mut device(chromatic(), 0.0, 100.0, 0.0), &x, 512));
+        assert!(depth(&held) < 0.06, "{}", depth(&held));
+        assert!((mean(&held) - 69.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_vibrato_across_the_middle_does_not_flip_notes() {
+        // Centred halfway between A and A#, with 30 cents of vibrato: it holds
+        // the note it picks, at the vibrato's peaks and troughs alike.
+        let x = voice(|t| 69.5 + 0.3 * (2.0 * PI * 5.0 * t).sin(), 3.0);
+        let y = track(&run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512));
+        let first = y[0].round();
+        assert!(y.iter().all(|p| (p - first).abs() < 0.1), "{y:?}");
+    }
+
+    #[test]
+    fn it_does_not_depend_on_the_blocks() {
+        let x = voice(|t| 66.3 + 0.5 * (2.0 * PI * 5.0 * t).sin() + if t > 0.7 { 2.0 } else { 0.0 }, 1.5);
+        let a = run(&mut device(chromatic(), 10.0, 50.0, 50.0), &x, 512);
+        let b = run(&mut device(chromatic(), 10.0, 50.0, 50.0), &x, 37);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_silent_channel_stays_silent() {
+        let x: Vec<Frame> = voice(|_| 69.3, 1.0).into_iter().map(|f| [f[0], 0.0]).collect();
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        assert!(y.iter().all(|f| f[1] == 0.0));
+    }
+
+    #[test]
+    fn a_change_of_note_moves_the_target() {
+        // A sung line: A sharp, then a whole tone up, B flat.
+        let x = voice(|t| if t < 1.0 { 69.25 } else { 70.8 }, 2.0);
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        assert!((pitch_at(&y, 30000) - 69.0).abs() < 0.03);
+        assert!((pitch_at(&y, 80000) - 71.0).abs() < 0.03);
+    }
+
+    #[test]
+    fn a_held_note_moved_is_a_clean_tone_through_its_joins() {
+        // A sine sharp or flat of its note, moved: every 50 ms is the sine at
+        // the note, with what else there is 60 dB under it.
+        for (note, cents) in [(45.0, -45.0), (57.0, 30.0), (69.0, 45.0), (81.0, 20.0), (88.0, -35.0)] {
+            let hz = 440.0 * ((note - 69.0) / 12.0f64).exp2();
+            let f = hz * 2f64.powf(cents / 1200.0);
+            let x: Vec<Frame> = (0..(3.0 * RATE) as usize).map(|i| [0.3 * (2.0 * PI * f * i as f64 / RATE).sin(); 2]).collect();
+            let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+            for start in (((0.6 * RATE) as usize)..y.len() - 2400).step_by(2400) {
+                let w = |i: usize| 2.0 * PI * hz * i as f64 / RATE;
+                let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+                for i in start..start + 2400 {
+                    let (s, c) = w(i).sin_cos();
+                    (ss, cc, sc, ys, yc) = (ss + s * s, cc + c * c, sc + s * c, ys + y[i][0] * s, yc + y[i][0] * c);
+                }
+                let det = ss * cc - sc * sc;
+                let (p, q) = ((ys * cc - yc * sc) / det, (yc * ss - ys * sc) / det);
+                let (mut e, mut r) = (0.0, 0.0);
+                for i in start..start + 2400 {
+                    let (s, c) = w(i).sin_cos();
+                    e += y[i][0] * y[i][0];
+                    r += (y[i][0] - p * s - q * c).powi(2);
+                }
+                assert!(10.0 * (r / e).log10() < -60.0, "{hz} Hz at {start}: {} dB", 10.0 * (r / e).log10());
+            }
+        }
+    }
+
+    #[test]
+    fn a_slide_to_the_next_note_neither_dips_before_it_nor_overshoots() {
+        // A 20 cents sharp, sliding over 60 ms at 1 s to B 20 cents sharp,
+        // with the shape kept: the output is A until the slide, B after it,
+        // and between them.
+        let x = voice(|t| 69.2 + 2.0 * ((t - 1.0) / 0.06).clamp(0.0, 1.0), 2.5);
+        let y = run(&mut device(chromatic(), 0.0, 100.0, 100.0), &x, 512);
+        let l = latency(RATE);
+        for ms in (500..1900).step_by(10) {
+            let p = pitch_at(&y, l + ms * 48);
+            let (lo, hi) = if ms < 990 { (68.95, 69.05) } else if ms > 1150 { (70.95, 71.05) } else { (68.95, 71.05) };
+            assert!(p > lo && p < hi, "at {ms} ms: {p}");
+        }
+    }
+
+    #[test]
+    fn a_device_that_takes_over_carries_on_as_the_one_it_replaces() {
+        let x = voice(|t| 66.3 + 0.4 * (2.0 * PI * 5.0 * t).sin(), 2.0);
+        let whole = run(&mut device(chromatic(), 10.0, 50.0, 50.0), &x, 512);
+        let mut first = device(chromatic(), 10.0, 50.0, 50.0);
+        let half = 48000;
+        let mut a = run(&mut first, &x[..half], 512);
+        let mut second = device(chromatic(), 10.0, 50.0, 50.0);
+        second.take_over(&mut first);
+        a.extend(run(&mut second, &x[half..], 512));
+        assert_eq!(a, whole);
+    }
+}

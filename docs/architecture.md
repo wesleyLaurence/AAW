@@ -101,7 +101,9 @@ Rust, in `engine/crates` (see [../engine/README.md](../engine/README.md)):
   tremolo, phaser and flanger (`modulation`, one LFO locked to the song's beats
   or free in Hz), saturation, overdrive, amp (gain stages oversampled through
   the clipper's kernels, and a cabinet), exciter (a band's harmonics from its
-  analytic signal, oversampled the same way) and utility devices with explicit block state, the lag and polarity of two
+  analytic signal, oversampled the same way), pitch correction (YIN heard
+  100 ms ahead, a delay read faster or slower that jumps by whole periods)
+  and utility devices with explicit block state, the lag and polarity of two
   signals of one source (`align`, GCC-PHAT over windowed blocks, for `daw align`; see [time-alignment.md](features/time-alignment.md)), the level between the
   samples that a limiter on a true peak and the analyzer's meter read
   (`truepeak`), the spectrum tap an
@@ -464,7 +466,8 @@ or locked to the song's beats; a tremolo at 180 degrees is an auto-pan; see
 tone after its curve; see [overdrive.md](features/overdrive.md)), `amp` (a
 voicing's gain stages, tone knobs and a speaker cabinet; see
 [amp.md](features/amp.md)), `exciter` (a band's harmonics added; see
-[exciter.md](features/exciter.md)), `utility`
+[exciter.md](features/exciter.md)), `pitch_correction` (one voice moved
+onto a scale's notes; see [pitch-correction.md](features/pitch-correction.md)), `utility`
 (gain, pan, width, mono below a frequency, polarity and a delay in whole
 frames; see [utility.md](features/utility.md)) and
 `analyzer` (changes nothing; the app shows the sound through it, in the
@@ -738,7 +741,7 @@ Effect tests cover filter and EQ responses, compressor curves, limiter ceilings 
 latency, a true peak held, the clipper's ceiling, knee and latency, the de-esser's
 shelf and range, the gate's attack, hold, release, hysteresis and key, a dynamic
 eq band's movement and key, the overdrive's
-curve and tone, the amp's gain, cabinets, folding and latency, the exciter's harmonics, level independence and band, delay echo timing, reverb
+curve and tone, the amp's gain, cabinets, folding and latency, the exciter's harmonics, level independence and band, pitch correction's notes, scales, speed, vibrato, drift and clean joins, delay echo timing, reverb
 decay and seeding, each reverb space's onset, reflections, decay at each frequency, hold and echoes, block-partition invariance,
 sidechain ducking and preview/stem equivalence. Routing tests cover pre/post-fader
 sends, mute/solo, return stems and previews and section tails. Automation tests

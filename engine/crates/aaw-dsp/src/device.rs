@@ -14,6 +14,7 @@ use crate::meter::Ring;
 use crate::modulation::{Flanger, Grid, Phaser, Sweep, Tremolo};
 use crate::amp::{self, Amp};
 use crate::exciter::{self, Exciter};
+use crate::pitch_correction::{self, PitchCorrection};
 use crate::overdrive::Overdrive;
 use crate::reverb::{Kernel, Reverb, Shape};
 use crate::saturation::Saturation;
@@ -226,6 +227,11 @@ impl Plan {
                 latency = exciter::LATENCY;
                 hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
             }
+            // The scale's notes are what it hears the voice against.
+            Effect::PitchCorrection(p) => {
+                latency = pitch_correction::latency(rate as f64);
+                hash(("pitch_correction", p.root_class(), p.degrees()))
+            }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding. A delay is not part of it: a
             // new one crossfades from the old one's tap, from the input both
@@ -348,6 +354,7 @@ pub enum Device {
     Overdrive(Overdrive),
     Amp(Box<Amp>),
     Exciter(Box<Exciter>),
+    PitchCorrection(Box<PitchCorrection>),
     Utility(Utility),
     /// An analyzer, which changes nothing: what it shows is read from the
     /// unit's ring.
@@ -588,6 +595,14 @@ impl Unit {
                 rate,
                 max_block,
             ))),
+            Effect::PitchCorrection(p) => Device::PitchCorrection(Box::new(PitchCorrection::new(
+                pitch_correction::classes(p.root_class(), p.degrees()),
+                knob("speed_ms", p.speed_ms),
+                knob("vibrato_percent", p.vibrato_percent),
+                knob("drift_percent", p.drift_percent),
+                rate,
+                max_block,
+            ))),
             Effect::Utility(u) => Device::Utility(Utility::new(
                 u.invert,
                 u.mono,
@@ -653,6 +668,7 @@ impl Unit {
             Device::Overdrive(d) => d.process(x, clock),
             Device::Amp(d) => d.process(x, clock),
             Device::Exciter(d) => d.process(x, clock),
+            Device::PitchCorrection(d) => d.process(x, clock),
             Device::Utility(d) => d.process(x, clock),
             Device::Analyzer => {}
             Device::Offline(d) => d.process(x, clock),
@@ -703,6 +719,7 @@ impl Unit {
             (Device::Overdrive(new), Device::Overdrive(was)) => new.take_over(was),
             (Device::Amp(new), Device::Amp(was)) => new.take_over(was),
             (Device::Exciter(new), Device::Exciter(was)) => new.take_over(was),
+            (Device::PitchCorrection(new), Device::PitchCorrection(was)) => new.take_over(was),
             (Device::Utility(new), Device::Utility(was)) => new.take_over(was),
             (Device::Live(new), Device::Live(was)) => new.take_over(was.as_mut()),
             _ => {}

@@ -222,6 +222,14 @@ edgier. On a bass or an 808 that small speakers lose, `band: below` with
 `frequency_hz` near 100 and `mix_percent` up to 100 adds its upper harmonics
 and leaves the sub as it was; keep `odd` or `both`, as `even` alone is heard
 an octave up (`daw describe effects.exciter`). Have the person hear it.
+A `pitch_correction` first on a vocal (or a bass line, or a solo; never
+chords or a mix) moves its notes onto the song's scale: give `root` and
+`scale` when the key is known, or leave it `chromatic`. The defaults only
+bring notes onto pitch and keep the voice's own movement; `speed_ms: 0`,
+`vibrato_percent: 0` and `drift_percent: 0` are the tuning heard as an
+effect. Fix only what the person hears as off: a correction of more than a
+semitone is heard as a change of voice (`daw describe
+effects.pitch_correction`). Have the person hear it.
 A `de_esser` on a vocal, after its compressors, turns its esses down: set
 `frequency_hz` where they are and the threshold about 15 dB under the peak of
 what reaches it, then read its `fraction_over_1db_reduction`. A few percent to
