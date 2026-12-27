@@ -383,6 +383,8 @@ impl PitchCorrection {
             if t.quiet > HOLD {
                 t.voiced = false;
                 t.wanted = 0.0;
+                // The next note's period is its own: no join until it has one.
+                t.period = 0.0;
             }
         } else {
             self.span.sort_unstable_by(f64::total_cmp);
@@ -633,7 +635,7 @@ impl PitchCorrection {
             let limit = (REACH * period).max(0.004 * self.rate);
             let off = self.delay - rest;
             let still = self.bypassed || (self.from == 0.0 && self.to == 0.0);
-            if self.fade.is_none() && self.track.voiced && off.abs() > limit {
+            if self.fade.is_none() && self.track.voiced && self.track.period > 0.0 && off.abs() > limit {
                 // Toward rest by whole periods, lined up on the voice: while
                 // it corrects, and bypassed, while the voice goes on.
                 let length = (period.clamp(0.004 * self.rate, self.longest as f64).round() as usize).max(1);
@@ -1238,5 +1240,26 @@ mod tests {
             let found = d.jump(d.delay, period, period, span);
             assert!((found - best as f64).abs() < 1.0, "{note}: {found} against {best}");
         }
+    }
+
+    #[test]
+    fn a_new_note_joins_only_by_its_own_period() {
+        // A corrected note, then a noise floor at -40 dBFS, unvoiced but not
+        // quiet enough to go back to rest: the old note's period is let go,
+        // and nothing joins until the next note has one of its own.
+        let mut d = device(chromatic(), 0.0, 0.0, 0.0);
+        run(&mut d, &voice(|_| 57.4, 1.0), 512);
+        assert!(d.track.period > 0.0);
+        let mut seed = 1u64;
+        let noise: Vec<Frame> = (0..9600)
+            .map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                let v = 0.017 * ((seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5);
+                [v, v]
+            })
+            .collect();
+        run(&mut d, &noise, 512);
+        assert!(!d.track.voiced);
+        assert_eq!(d.track.period, 0.0);
     }
 }

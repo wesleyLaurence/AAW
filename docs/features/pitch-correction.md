@@ -203,7 +203,10 @@ the skill could only report the notes that were off, by bar.
   play is measured as heard; and a join on a low note searched frame by
   frame over its whole reach, 144 thousand multiplies in one frame at
   41 Hz and 16 times that at 192 kHz, where now it searches at the
-  analysis rate first.
+  analysis rate first. The sixth found one: the period for the joins
+  carried on from the note before, so a new note's first join could be by
+  a period not its own; it is now let go when the voice stops, and no join
+  is made until the new note has one.
 
 ## Not done
 
