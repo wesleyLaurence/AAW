@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -75,6 +76,25 @@ def find_render(project: Path, render=None):
             return folder, manifest, False
     run_engine("render", project)
     return *read(pointer), True
+
+
+def title(project: Path, song: dict) -> str:
+    """The song's title, else its folder's while the title is the one it was made with."""
+    name = (song["session"].get("title") or "").strip()
+    return (project.parent.name if name in ("", "Untitled") else name).replace("/", "-")
+
+
+def write_pcm(path, y, rate: int, bits: int, container: str = "WAV", seed: int = 0) -> dict:
+    """Writes `y` as PCM at `bits`, dithered at 16 from `seed`; returns what was made."""
+    if bits == 16:
+        # Dither of one step, triangular, the same for the same audio.
+        rng = np.random.default_rng(seed)
+        steps = np.round(y * 32768 + rng.random(y.shape) - rng.random(y.shape))
+        steps = np.clip(steps, -32768, 32767).astype(np.int16)
+        sf.write(path, steps, rate, subtype="PCM_16", format=container)
+        return {"container": container.lower(), "bits": 16, "dither": "triangular, one step"}
+    sf.write(path, y, rate, subtype=SUBTYPES[bits], format=container)
+    return {"container": container.lower(), "bits": bits, **({"float": True} if bits == 32 else {})}
 
 
 def measured(x, rate):
@@ -202,9 +222,7 @@ def export(
     # with, as a 24-bit WAV.
     exports = project.parent / "exports"
     if to is None:
-        title = (song["session"].get("title") or "").strip()
-        title = project.parent.name if title in ("", "Untitled") else title
-        to = exports / f"{title.replace('/', '-')}.wav"
+        to = exports / f"{title(project, song)}.wav"
     elif to.parent == Path("."):
         to = exports / to
     kind = to.suffix.lower()
@@ -296,16 +314,8 @@ def export(
     os.close(fd)
     try:
         container = PCM.get(kind, (None,))[0]
-        if container and bits == 16:
-            # Dither of one step, triangular, the same for the same audio.
-            rng = np.random.default_rng(0)
-            steps = np.round(y * 32768 + rng.random(y.shape) - rng.random(y.shape))
-            steps = np.clip(steps, -32768, 32767).astype(np.int16)
-            sf.write(temp, steps, out_rate, subtype="PCM_16", format=container)
-            made = {"container": container.lower(), "bits": 16, "dither": "triangular, one step"}
-        elif container:
-            sf.write(temp, y, out_rate, subtype=SUBTYPES[bits], format=container)
-            made = {"container": container.lower(), "bits": bits, **({"float": True} if bits == 32 else {})}
+        if container:
+            made = write_pcm(temp, y, out_rate, bits, container)
         else:
             kbps = bitrate or BITRATES[kind]
             with tempfile.TemporaryDirectory() as scratch:
@@ -375,3 +385,190 @@ def export(
         "record": str(note.resolve()),
         "render": {**record["render"], "directory": str(folder), "rendered_now": rendered_now},
     }
+
+
+# The stems sum to the mix when what is left of the mix after they are taken
+# from it peaks at least this far under the mix's peak.
+SUMS_DB = 60.0
+STEMS_RECORD = "stems.json"
+
+
+def export_stems(
+    project: Path,
+    names: list,
+    to: Path | None = None,
+    start=None,
+    end=None,
+    bars=None,
+    section=None,
+    sample_rate=None,
+    bits=None,
+    gain=None,
+    ceiling=-0.1,
+    replace=False,
+):
+    """A WAV of each family, a group with what is under it or a track, in a folder.
+
+    Each is the song with every track outside the family muted and without the
+    master chain: its share of the returns and of the groups it plays through
+    is in it, it is not limited, and the stems are checked to sum to the song
+    rendered without the master chain. The person's mute and solo hold.
+    """
+    from .cli import run_engine
+
+    song = load(project)
+    exports = project.parent / "exports"
+    if to is None:
+        to = exports / f"{title(project, song)} stems"
+    elif to.parent == Path("."):
+        to = exports / to
+    if to.suffix.lower() in PCM or to.suffix.lower() in ENCODERS:
+        raise ValueError(f"--stems writes a folder of WAVs; --to names the folder, not a {to.suffix} file")
+    bits = 24 if bits is None else bits
+    if sample_rate is not None and not 8000 <= sample_rate <= 384000:
+        raise ValueError("sample rate must be 8000–384000 Hz")
+    if ceiling > 0:
+        raise ValueError("ceiling must be at most 0 dBFS")
+    if to.exists() and not to.is_dir():
+        raise ValueError(f"{to} is a file; --stems writes a folder")
+    if to.is_dir() and any(to.iterdir()) and not replace:
+        raise ValueError(f"{to} has files in it; pass --replace to write the stems over the ones there")
+    a, b, whole = span(song, start, end, bars, section)
+    tm = TempoMap.of(song)
+
+    with tempfile.TemporaryDirectory(dir=project.parent, prefix=".stems-") as scratch:
+        made = run_engine("families", project, "--output", scratch, *(["--families", ",".join(names)] if names else []))
+        rate = made["sample_rate"]
+        first, last = (0, None) if whole else (tm.frame(a, rate), tm.frame(b, rate))
+        out_rate = sample_rate or rate
+
+        def read(file):
+            x, _ = sf.read(file, always_2d=True, dtype="float64")
+            if last is not None and last > len(x):
+                raise ValueError(f"The song is {len(x)} frames; the range ends at frame {last}")
+            x = x[first:last]
+            return resample(x, rate, out_rate) if out_rate != rate else x
+
+        mix = read(made["mix"])
+        stems = [read(s["file"]) for s in made["stems"]]
+
+    ids = [s["id"] for s in made["stems"]]
+    folded = [i.casefold() for i in ids]
+    if len(set(folded)) != len(folded):
+        raise ValueError(f"Two stems would have one file name on this disk: {', '.join(ids)}")
+    # One gain for every stem, held under the ceiling by the loudest, so
+    # that they still sum to the mix.
+    peaks = [float(np.max(np.abs(x))) if x.size else 0.0 for x in stems]
+    loudest = max(peaks)
+    if loudest == 0.0:
+        raise ValueError("Nothing is heard in the stems: muted tracks and deactivated clips are not exported")
+    loudest_db = 20 * math.log10(loudest)
+    wanted = gain or 0.0
+    applied = wanted if gain is None else min(wanted, ceiling - loudest_db)
+    scale = 10 ** (applied / 20)
+    if bits != 32 and loudest * scale >= 1.0:
+        at = ids[peaks.index(loudest)]
+        raise ValueError(
+            f"{at} peaks at {loudest_db + applied:+.2f} dBFS without the master chain, over full scale "
+            f"for a {bits}-bit file: --gain {-(loudest_db + applied) - 1:.0f} turns every stem down together, "
+            "or --bits 32 keeps the peak in float"
+        )
+
+    # What is left of the mix once the stems are taken from it.
+    rest = mix - np.sum(stems, axis=0)
+    mix_peak = float(np.max(np.abs(mix)))
+    rest_peak = float(np.max(np.abs(rest)))
+    under = None if rest_peak == 0 else (20 * math.log10(mix_peak / rest_peak) if mix_peak > 0 else 0.0)
+    sums = under is None or under >= SUMS_DB
+    check = {
+        "sums_to_mix": sums,
+        "difference_peak_dbfs": None if rest_peak == 0 else round(20 * math.log10(rest_peak * scale), 2),
+        "difference_under_mix_db": None if under is None else round(under, 2),
+        "threshold_db": SUMS_DB,
+        "mix": measured(mix * scale, out_rate),
+    }
+
+    warnings = []
+    if made["left_out"]:
+        warnings.append(f"{', '.join(made['left_out'])} {'is' if len(made['left_out']) == 1 else 'are'} heard and in no stem: name {'it' if len(made['left_out']) == 1 else 'them'}, or a group over {'it' if len(made['left_out']) == 1 else 'them'}, in --stems")
+    if not sums:
+        why = "; ".join(f"{s['row']} ({', '.join(s['effects'])}) is shared by {', '.join(s['families'])}" for s in made["shared"])
+        warnings.append(
+            f"The stems do not sum to the mix: what is left peaks {under:.1f} dB under it"
+            + (f". Shared, where each stem alone is processed differently: {why}" if why else "")
+            + (". A track left out is missing from them" if made["left_out"] else "")
+        )
+    if made["master_effects"]:
+        warnings.append(f"The master chain ({', '.join(made['master_effects'])}) is not in the stems: stems go out unlimited")
+    if gain is not None and wanted - applied > 0.05:
+        warnings.append(f"The gain asked for needs {wanted - applied:.2f} dB more than the ceiling allows; it was held back")
+
+    to.mkdir(parents=True, exist_ok=True)
+    targets = [to / f"{family['id']}.wav" for family in made["stems"]]
+    if not replace:
+        for target in targets:
+            if target.exists():
+                raise ValueError(f"{target} exists; pass --replace to write over it")
+    # Every stem is written beside its place first and moved there only when
+    # all are made, so a failure leaves the stems that were there before.
+    temps = []
+    try:
+        for family, x in zip(made["stems"], stems):
+            fd, temp = tempfile.mkstemp(dir=to, prefix=".", suffix=".wav")
+            os.close(fd)
+            temps.append(temp)
+            # Each stem's dither of its own, from its family's name, so the
+            # stems' noise adds as noise when they are summed, not in step.
+            seed = zlib.crc32(family["id"].encode())
+            fmt = write_pcm(temp, x * scale, out_rate, bits, seed=seed)
+        for temp, target in zip(temps, targets):
+            os.replace(temp, target)
+    finally:
+        for temp in temps:
+            if os.path.exists(temp):
+                os.unlink(temp)
+    old = to / STEMS_RECORD
+    if replace and old.is_file():
+        # The stems the record there listed and this set does not have go,
+        # so none is left from families no longer asked for.
+        try:
+            listed = [Path(f.get("file", "")).name for f in json.loads(old.read_text()).get("files", [])]
+        except (ValueError, AttributeError):
+            listed = []
+        # As the disk finds a name: Drums.wav is drums.wav on a Mac.
+        kept = {t.name.casefold() for t in targets}
+        for name in listed:
+            if name and name.casefold() not in kept:
+                (to / name).unlink(missing_ok=True)
+    files = []
+    for family, x, target in zip(made["stems"], stems, targets):
+        level = measured(x * scale, out_rate)
+        if level["peak_dbfs"] is None:
+            warnings.append(f"{family['id']} is silent{'' if whole else ' in the range'}")
+        files.append({
+            "file": target.name,
+            "family": family["id"],
+            "kind": family["kind"],
+            "tracks": family["heard"],
+            "sha256": digest(target),
+            **level,
+        })
+    covered = {"whole_song": whole, "start_seconds": first / rate, "end_seconds": first / rate + len(mix) / out_rate}
+    covered.update(start_beat=float(a), end_beat=float(b), start=place(a, song), end=place(b, song))
+    record = {
+        "folder": to.name,
+        "format": fmt,
+        "sample_rate": out_rate,
+        **({"resampled_from": rate} if out_rate != rate else {}),
+        "range": covered,
+        "gain_db": round(applied, 3),
+        "files": files,
+        "sum": check,
+        "shared": made["shared"],
+        "left_out": made["left_out"],
+        "master_chain_left_out": made["master_effects"],
+        "project_sha256": made["project_sha256"],
+        "warnings": warnings,
+    }
+    (to / STEMS_RECORD).write_text(json.dumps(record, indent=1) + "\n")
+    return {**record, "folder": str(to.resolve()), "record": str((to / STEMS_RECORD).resolve())}

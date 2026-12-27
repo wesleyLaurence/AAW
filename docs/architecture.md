@@ -298,6 +298,9 @@ Python, in `src/agent_daw`:
   it in beats, bars or a section, in `exports/` unless a path says otherwise, as
   WAV, AIFF, FLAC, AAC or MP3 at the song's rate or one resampled to, with one
   gain for the level and a record of the render beside it; see [export.md](features/export.md).
+  `--stems` writes a folder of family stems from the engine's hidden `daw families`
+  (`aaw-cli/src/families.rs`), which renders the song without its master chain and
+  each family with the other tracks muted; see [family-stems.md](features/family-stems.md).
   The Mac app's File › Export Audio… runs it through the bundle's `daw`, so there
   is one export; see [export-in-app.md](features/export-in-app.md).
 - `joins.py`: checks of a rendered edit of a song: each join's beat, splice and

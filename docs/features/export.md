@@ -22,7 +22,12 @@ uv run daw export SONG --to Edit.wav --match song             # as loud as a sam
 uv run daw export SONG --to Edit.m4a --peak -1                # true peak at -1 dBTP
 uv run daw export SONG --to Edit.wav --replace                # write over Edit.wav
 uv run daw export SONG --to ~/Desktop/Edit.wav                # a path goes where it says
+uv run daw export SONG --stems                                # a WAV of each family, in exports/TITLE stems/
 ```
+
+`--stems` writes stems by family instead, each with its share of the returns
+and without the master chain, checked to sum to the mix: see
+[stems by family](family-stems.md).
 
 The file is cut from the song's latest full render. If the song has changed
 since, or was never rendered, it is rendered first, and the result says so
@@ -130,7 +135,7 @@ travel with the file.
 
 ## Limits
 
-One file per call; one range per file. No metadata tags and no loudness
+One file per call, or one folder of stems; one range per file. No metadata tags and no loudness
 normalization beyond one gain. A range never takes a tail past its end. `--match`
 measures the whole sample file against the range: an edit that keeps the loud
 half of a song measures louder than the song. `--render` takes no range, since

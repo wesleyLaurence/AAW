@@ -1301,6 +1301,14 @@ pub enum Scope<'a> {
 }
 
 /// Compiles a project whose samples live under `directory`.
+/// Whether a track is silent as the song plays: it or a group over it is
+/// muted, or something is soloed and neither it nor a group over it is.
+pub fn track_silent(p: &Project, t: &aaw_model::Track) -> bool {
+    let any_solo = p.tracks.iter().any(|t| t.solo) || p.groups.iter().any(|g| g.solo);
+    let over = p.track_ancestors(t);
+    t.mute || over.iter().any(|g| g.mute) || (any_solo && !t.solo && !over.iter().any(|g| g.solo))
+}
+
 pub fn compile(p: &Project, directory: &Path) -> Result<Program, String> {
     compile_cached(p, directory, &mut Cache::default())
 }
@@ -1415,10 +1423,7 @@ pub fn compile_scoped(p: &Project, directory: &Path, cache: &mut Cache, scope: S
             || !p.returns_under(&g.id).is_empty();
         g.mute || over.iter().any(|a| a.mute) || (any_solo && !g.solo && !over.iter().any(|a| a.solo) && !under_solo)
     };
-    let track_silent = |t: &aaw_model::Track| {
-        let over = p.track_ancestors(t);
-        t.mute || over.iter().any(|g| g.mute) || (any_solo && !t.solo && !over.iter().any(|g| g.solo))
-    };
+    let track_silent = |t: &aaw_model::Track| track_silent(p, t);
     let group_index = |t: &aaw_model::Track| t.group.as_deref().and_then(|g| groups.iter().position(|x| x.id == g));
     let index: HashMap<&str, usize> = p.tracks.iter().enumerate().map(|(i, t)| (t.id.as_str(), i)).collect();
     let order: Vec<&aaw_model::Track> = p.render_order().into_iter().filter(|t| needed.contains(&t.id)).collect();

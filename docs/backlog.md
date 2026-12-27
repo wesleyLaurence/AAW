@@ -368,8 +368,6 @@ October 19, 2026 (D123). Items 9–18 are the order as it stood.
   one call.
 - A level match that compares the kept parts, not whole files.
 - Stems, MIDI and a project another DAW opens.
-- Stems by family that sum to the mix: each group with its share of the
-  returns and without the master chain, unlimited, checked against the mix.
 - An album: running order, gaps, each song's ISRC, a DDP or cue sheet, and
   dither when the bit depth drops.
 
