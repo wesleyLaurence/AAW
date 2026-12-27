@@ -171,3 +171,13 @@ def test_a_range_of_the_stems_is_cut_from_the_song(song):
     assert len(x) == 2 * SR and out["range"]["start"] == "2:1" and out["range"]["whole_song"] is False
     # The keys' second note, at beat 4, starts the bar.
     assert np.max(np.abs(x[: SR // 4])) > 0.05
+
+
+def test_a_stem_renamed_only_in_case_is_kept_on_replace(song):
+    ok(song, "--stems", "--bits", "32")
+    folder = song.parent / "exports" / "Fam stems"
+    record = json.loads((folder / "stems.json").read_text())
+    record["files"][0]["file"] = "Drums.wav"
+    (folder / "stems.json").write_text(json.dumps(record))
+    out = ok(song, "--stems", "--bits", "32", "--replace")
+    assert {f["file"] for f in out["files"]} <= {p.name for p in folder.iterdir()}

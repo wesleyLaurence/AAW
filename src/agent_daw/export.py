@@ -531,9 +531,10 @@ def export_stems(
             listed = [Path(f.get("file", "")).name for f in json.loads(old.read_text()).get("files", [])]
         except (ValueError, AttributeError):
             listed = []
-        kept = {t.name for t in targets}
+        # As the disk finds a name: Drums.wav is drums.wav on a Mac.
+        kept = {t.name.casefold() for t in targets}
         for name in listed:
-            if name and name not in kept:
+            if name and name.casefold() not in kept:
                 (to / name).unlink(missing_ok=True)
     files = []
     for family, x, target in zip(made["stems"], stems, targets):

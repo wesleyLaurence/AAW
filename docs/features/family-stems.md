@@ -90,7 +90,9 @@ bypassed, the sum checked by ear.
   is rendered for it, and `--save-version`.
 
 The first review found the old stems removed before the new ones were
-written, so a failure midway left neither.
+written, so a failure midway left neither; the second, an old stem whose
+name differed from a new one only in case removed after the new one was
+written over it, which on a Mac is the same file.
 
 ## Limits
 
