@@ -37,7 +37,12 @@ the skill could only report the notes that were off, by bar.
   frames. A window under -60 dBFS, or one whose best lag is not clearly a
   period, is unvoiced: a breath, a consonant, a rest. These pass as they
   came. A pitch more than 2 semitones from the median around it is taken to
-  be a mishearing, an octave, and the median stands for it.
+  be a mishearing, and the median stands for it, when no 5 ms beside it
+  agree with it, or when it is an octave, a twelfth or two octaves away
+  (YIN's half or double period) for under 25 ms; longer, it is a note, as
+  in an octave bass line. Where the notes change, about 15 ms on either
+  side is heard as no pitch and keeps the correction before it: in a run
+  of short notes moved different ways, a few cents of each.
 - **Looking ahead.** The pitch is heard 100 ms ahead of the frame being
   played, so the decision for a frame sees as far after it as before. The
   note is the scale's nearest to the median pitch over that span, of the
@@ -77,11 +82,16 @@ the skill could only report the notes that were off, by bar.
   it is more than 0.6 of a period (and 4 ms) away, so it stays within
   that: 4 ms for a voice at 250 Hz, 14 ms for a bass's low E. Nearer rest
   than that it cannot come while the note goes on, since only a whole
-  period is a join not heard.
+  period is a join not heard. A join is found among the lags at about
+  12 kHz, then frame by frame up to the best near that, then between
+  frames: a bass's costs a few periods of work, not a whole search's. A
+  period an octave or two under the last keeps that multiple of it for
+  the joins, a whole number of the voice's periods whichever was right.
   When the voice stops, the correction lets go within 30 ms whatever
   `speed_ms` is, and the delay jumps no more: breaths and consonants pass
-  at the song's pitch, as late as the delay was. At the next stretch under
-  -60 dBFS it fades back to rest over 4 ms, a jump not heard in silence;
+  at the song's pitch, as late as the delay was. When all that the fade
+  would play from either reading is under -60 dBFS, both channels at full
+  band, it fades back to rest over 4 ms, a jump not heard in silence;
   from there, silence or a click is the input that late, bit for bit, as is
   all of it with nothing ever corrected. A recording whose floor is over
   -60 dBFS stays within that 0.6 of a period until it is quiet. A new device reads
@@ -98,7 +108,9 @@ the skill could only report the notes that were off, by bar.
   periods while the note goes on, the rest of the way at the next quiet.
   A render of it bypassed from the start is the input as it came, and its
   report says `bypass: true`.
-- **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide. A
+- **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide,
+  read at the time of what is played, so a change is heard where it is
+  drawn and not 130 ms before. A
   change of `root` or `scale` while the song plays carries on with what was
   heard and the delay as it was, the new notes from the next 5 ms on: a new
   device would read silence for its first 130 ms. Its `id` is part of what
@@ -181,7 +193,17 @@ the skill could only report the notes that were off, by bar.
   not lined up on the voice, heard as a comb (a sine came out 15 dB over
   what was left, now more than 50 under); and on a recording never under
   -60 dBFS the delay could stay a whole period from rest, where now joins
-  bring it within 0.6 of one while the voice sounds.
+  bring it within 0.6 of one while the voice sounds. The fifth found five:
+  lanes were read 130 ms early; an octave held as a note (an octave bass
+  line's short notes) was always taken for a mishearing and moved the
+  other note's way, where now only one under 25 ms is; the fade back to
+  rest could play input past what was found quiet, and the quiet was
+  measured on the low, summed analysis signal, so out-of-phase or
+  high-only sound passed as silence, where now every hop the fade would
+  play is measured as heard; and a join on a low note searched frame by
+  frame over its whole reach, 144 thousand multiplies in one frame at
+  41 Hz and 16 times that at 192 kHz, where now it searches at the
+  analysis rate first.
 
 ## Not done
 
