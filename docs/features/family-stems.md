@@ -62,9 +62,11 @@ bypassed, the sum checked by ear.
   together, `--bits 32` keeps the peak. `--gain` is held under `--ceiling` by
   the loudest stem. A warning says when the master chain is left out, with
   its effects.
-- **A folder with files** needs `--replace`, which removes the stems the old
-  `stems.json` lists first, so none is left from families no longer asked
-  for, and keeps any other file.
+- **A folder with files** needs `--replace`. Every stem is written beside
+  its place and moved there only when all are made, so a run that fails
+  leaves the stems that were there; then the stems the old `stems.json`
+  lists that this set lacks are removed, so none is left from families no
+  longer asked for, any other file is kept, and the record is written last.
 - The engine's hidden `daw families SONG --output DIR [--families A,B]`
   resolves the families, renders the songs and writes them as float WAVs;
   `export.py` cuts the range, resamples, sets the gain, checks the sum and
@@ -86,6 +88,9 @@ bypassed, the sum checked by ear.
 - **WAV only.** Stems go to an engineer who takes PCM; AAC, MP3 and loudness
   targets are refused with `--stems`, as is `--render`, since a family's song
   is rendered for it, and `--save-version`.
+
+The first review found the old stems removed before the new ones were
+written, so a failure midway left neither.
 
 ## Limits
 

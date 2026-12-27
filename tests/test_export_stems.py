@@ -152,6 +152,15 @@ def test_a_folder_with_stems_is_kept_unless_replaced_and_old_stems_go(song):
     names = sorted(p.name for p in folder.iterdir())
     assert names == ["bass.wav", "keys.wav", "kick.wav", "notes.txt", "snare.wav", "stems.json"]
     assert out["format"] == {"container": "wav", "bits": 16, "dither": "triangular, one step"}
+    # A run that fails leaves the stems there as they were.
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    daw("set", song, "tracks.bass.gain_db", "24")
+    daw("set", song, "tracks.bass.effects.0.bypass", "true")
+    status, said = cli("export", song, "--stems", "drums,bass,keys", "--replace")
+    assert status and "bass peaks at" in said["error"]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+    daw("set", song, "tracks.bass.gain_db", "0")
+    daw("set", song, "tracks.bass.effects.0.bypass", "false")
     # Dithered at 16 bits, they still sum to the mix within the dither.
     assert out["sum"]["sums_to_mix"] is True
 

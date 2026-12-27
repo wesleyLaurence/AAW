@@ -503,32 +503,41 @@ def export_stems(
         warnings.append(f"The gain asked for needs {wanted - applied:.2f} dB more than the ceiling allows; it was held back")
 
     to.mkdir(parents=True, exist_ok=True)
-    old = to / STEMS_RECORD
-    if replace and old.is_file():
-        # The stems written there before go, so none is left from a set
-        # of families no longer asked for.
-        try:
-            for f in json.loads(old.read_text()).get("files", []):
-                name = Path(f.get("file", "")).name
-                if name:
-                    (to / name).unlink(missing_ok=True)
-        except (ValueError, AttributeError):
-            pass
-    files = []
-    for family, x, peak in zip(made["stems"], stems, peaks):
-        y = x * scale
-        target = to / f"{family['id']}.wav"
-        if target.exists() and not replace:
-            raise ValueError(f"{target} exists; pass --replace to write over it")
-        fd, temp = tempfile.mkstemp(dir=to, prefix=".", suffix=".wav")
-        os.close(fd)
-        try:
-            fmt = write_pcm(temp, y, out_rate, bits)
+    targets = [to / f"{family['id']}.wav" for family in made["stems"]]
+    if not replace:
+        for target in targets:
+            if target.exists():
+                raise ValueError(f"{target} exists; pass --replace to write over it")
+    # Every stem is written beside its place first and moved there only when
+    # all are made, so a failure leaves the stems that were there before.
+    temps = []
+    try:
+        for x in stems:
+            fd, temp = tempfile.mkstemp(dir=to, prefix=".", suffix=".wav")
+            os.close(fd)
+            temps.append(temp)
+            fmt = write_pcm(temp, x * scale, out_rate, bits)
+        for temp, target in zip(temps, targets):
             os.replace(temp, target)
-        finally:
+    finally:
+        for temp in temps:
             if os.path.exists(temp):
                 os.unlink(temp)
-        level = measured(y, out_rate)
+    old = to / STEMS_RECORD
+    if replace and old.is_file():
+        # The stems the record there listed and this set does not have go,
+        # so none is left from families no longer asked for.
+        try:
+            listed = [Path(f.get("file", "")).name for f in json.loads(old.read_text()).get("files", [])]
+        except (ValueError, AttributeError):
+            listed = []
+        kept = {t.name for t in targets}
+        for name in listed:
+            if name and name not in kept:
+                (to / name).unlink(missing_ok=True)
+    files = []
+    for family, x, target in zip(made["stems"], stems, targets):
+        level = measured(x * scale, out_rate)
         if level["peak_dbfs"] is None:
             warnings.append(f"{family['id']} is silent{'' if whole else ' in the range'}")
         files.append({
