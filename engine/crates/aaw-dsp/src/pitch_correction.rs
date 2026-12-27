@@ -67,15 +67,19 @@ const HYSTERESIS: f64 = 0.5;
 /// How far from the pitch sung around it another pitch may be and still be
 /// the same note's: a vibrato's whole swing, not the next note's.
 const NEIGHBOUR: f64 = 0.9;
-/// A pitch this far from the median, that neither hop beside it agrees
-/// with, is a mishearing (an octave), and the median is taken for it; one
-/// they agree with is a short note.
+/// A pitch this far from the median is a mishearing, and the median is
+/// taken for it, when it is about an octave, a twelfth or two octaves away
+/// (YIN's half or double period, however many hops it lasts), or when
+/// neither hop beside it agrees with it; otherwise it is a short note.
 const ASTRAY: f64 = 2.0;
 /// Hops unvoiced before the correction lets go: a dropout of the detector
 /// inside a note is held over.
 const HOLD: usize = 3;
 /// How fast the correction lets go once a voice stops.
 const RELEASE_S: f64 = 0.03;
+/// How far from rest, in periods, the delay may be before it jumps back by
+/// whole periods toward it: a jump leaves it within 0.4 of one.
+const REACH: f64 = 0.6;
 /// The most a pitch is moved, in semitones.
 const MOST: f64 = 4.0;
 /// The taps of the interpolation between frames, and the phases of its table.
@@ -383,7 +387,7 @@ impl PitchCorrection {
             self.span.sort_unstable_by(f64::total_cmp);
             let whole = self.span[self.span.len() / 2];
             let agrees = |j: usize| (pitch(j) - now).abs() < 1.0;
-            let astray = (now - whole).abs() > ASTRAY && !agrees(c.wrapping_sub(1)) && !agrees(c + 1);
+            let astray = misheard((now - whole).abs(), agrees(c.wrapping_sub(1)), agrees(c + 1));
             let now = if astray { whole } else { now };
             // The median of the span's pitches near this one: a vibrato's
             // whole swing, but not the notes either side of a short one,
@@ -545,24 +549,21 @@ impl PitchCorrection {
                 }
             }
             let period = if self.track.period > 0.0 { self.track.period } else { 0.01 * self.rate };
-            let limit = period.max(0.004 * self.rate);
+            let limit = (REACH * period).max(0.004 * self.rate);
             let off = self.delay - rest;
-            if self.bypassed {
-                // Back to rest, over the fade, and held there.
-                if self.fade.is_none() && off != 0.0 {
-                    let length = (0.004 * self.rate).round() as usize;
-                    self.fade = Some(Fade { old: self.delay, left: length, length });
-                    self.delay = rest;
-                }
-            } else if self.fade.is_none() && self.track.voiced && off.abs() > limit {
+            let still = self.bypassed || (self.from == 0.0 && self.to == 0.0);
+            if self.fade.is_none() && self.track.voiced && off.abs() > limit {
+                // Toward rest by whole periods, lined up on the voice: while
+                // it corrects, and bypassed, while the voice goes on.
                 let length = (period.clamp(0.004 * self.rate, self.longest as f64).round() as usize).max(1);
                 let guess = (off / period).round() * period;
                 let jump = self.jump(self.delay, guess, period, length);
                 self.fade = Some(Fade { old: self.delay, left: length, length });
                 self.delay -= jump;
-            } else if self.fade.is_none() && off != 0.0 && !self.track.voiced && self.track.hushed && self.from == 0.0 && self.to == 0.0 {
-                // Nothing being corrected, and quiet: back to rest, in time
-                // with the rest of the song, and from there the input as it came.
+            } else if self.fade.is_none() && off != 0.0 && !self.track.voiced && self.track.hushed && still {
+                // Nothing being corrected, and quiet: the rest of a period
+                // back to rest, a jump not heard in silence, and from there
+                // the input as it came.
                 let length = (0.004 * self.rate).round() as usize;
                 self.fade = Some(Fade { old: self.delay, left: length, length });
                 self.delay = rest;
@@ -593,7 +594,19 @@ impl PitchCorrection {
         self.speed.take_over(&old.speed);
         self.vibrato.take_over(&old.vibrato);
         self.drift.take_over(&old.drift);
+        // Bypassed, what the old one was correcting is let go at once.
+        if self.bypassed {
+            (self.from, self.to) = (0.0, 0.0);
+        }
     }
+}
+
+/// Whether a pitch `far` semitones from the span's median is a mishearing:
+/// about an octave, a twelfth or two octaves away whatever the hops beside
+/// it say, or further than `ASTRAY` with neither of them agreeing.
+fn misheard(far: f64, before: bool, after: bool) -> bool {
+    let octave = [12.0, 19.02, 24.0].iter().any(|o| (far - o).abs() < 1.0);
+    far > ASTRAY && (octave || (!before && !after))
 }
 
 /// Where the most of three values a frame apart lies, from the middle one,
@@ -976,12 +989,77 @@ mod tests {
         let level = |a: &[Frame]| (a.iter().map(|f| f[0] * f[0]).sum::<f64>() / a.len() as f64).sqrt();
         assert!((level(&y[96000..96000 + l]) - level(&x[..l])).abs() < 0.01);
         assert!((pitch_at(&y, 96000 + 24000) - 69.0).abs() < 0.03);
-        // Bypassed again, taking over: back at rest, the input as it came.
+        // Bypassed again, taking over: the voice at its pitch, within half a
+        // period of rest while it goes on, and back at rest at the next quiet,
+        // from there the input as it came.
         let mut again = PitchCorrection::new(chromatic(), knob(0.0), knob(0.0), knob(0.0), true, RATE, 512);
         again.take_over(&mut on);
-        let z = run(&mut again, &x[..48000], 512);
-        for i in l..48000 {
-            assert_eq!(z[i], x[i - l], "frame {i}");
+        let mut rest: Vec<Frame> = x[..24000].to_vec();
+        rest.extend(vec![[0.0; 2]; 48000]);
+        rest[50000] = [0.5, -0.25];
+        let z = run(&mut again, &rest, 512);
+        assert!((pitch_at(&z, 12000) - 69.3).abs() < 0.03);
+        for i in 24000 + l + 4800..rest.len() {
+            assert_eq!(z[i], rest[i - l], "frame {i}");
+        }
+    }
+
+    #[test]
+    fn an_octave_is_a_mishearing_however_many_hops_it_lasts() {
+        // An octave or a twelfth away, even with the hops beside it agreeing.
+        assert!(misheard(12.1, true, true) && misheard(11.4, true, false) && misheard(19.0, true, true) && misheard(24.3, true, true));
+        // A leap of a fifth the hops beside agree with is a short note; alone, a mishearing.
+        assert!(!misheard(7.0, true, true) && !misheard(7.0, true, false) && misheard(7.0, false, false));
+        // Near the median it is the note.
+        assert!(!misheard(1.5, false, false));
+    }
+
+    #[test]
+    fn while_the_voice_goes_on_it_stays_within_0_6_of_a_period_of_rest() {
+        // A bass at 41 Hz moved 40 cents for a while, then held in tune: where
+        // the delay is left, for each length of the correction, is brought
+        // back toward rest by whole periods while the note sounds.
+        let period = RATE / (440.0 * ((28.0 - 69.0) / 12.0f64).exp2());
+        for k in 0..8 {
+            let until = 0.7 + 0.08 * k as f64;
+            let x = voice(|t| if t < until { 28.4 } else { 28.0 }, until + 1.5);
+            let mut d = device(chromatic(), 0.0, 100.0, 100.0);
+            run(&mut d, &x, 512);
+            let off = d.delay - latency(RATE) as f64;
+            assert!(off.abs() <= 0.6 * period + 1.0, "after {until} s: {off} from rest, a period {period}");
+        }
+    }
+
+    #[test]
+    fn bypassed_in_the_middle_of_a_note_it_goes_back_by_whole_periods() {
+        // A sine 40 cents sharp of 110 Hz, moved, then bypassed while it goes
+        // on: every 50 ms after is the sine as it came, nothing 50 dB over the rest.
+        let f = 110.0 * 2f64.powf(40.0 / 1200.0);
+        let x: Vec<Frame> = (0..(3.0 * RATE) as usize).map(|i| [0.3 * (2.0 * PI * f * i as f64 / RATE).sin(); 2]).collect();
+        let half = (1.37 * RATE) as usize;
+        let mut on = device(chromatic(), 0.0, 0.0, 0.0);
+        let mut y = run(&mut on, &x[..half], 512);
+        assert!((on.delay - latency(RATE) as f64).abs() > 10.0, "the test wants the delay off rest");
+        let mut off = PitchCorrection::new(chromatic(), knob(0.0), knob(0.0), knob(0.0), true, RATE, 512);
+        off.take_over(&mut on);
+        y.extend(run(&mut off, &x[half..], 512));
+        // From the takeover on: the input is the one sine throughout.
+        for start in (half..y.len() - 2400).step_by(2400) {
+            let w = |i: usize| 2.0 * PI * f * i as f64 / RATE;
+            let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for i in start..start + 2400 {
+                let (s, c) = w(i).sin_cos();
+                (ss, cc, sc, ys, yc) = (ss + s * s, cc + c * c, sc + s * c, ys + y[i][0] * s, yc + y[i][0] * c);
+            }
+            let det = ss * cc - sc * sc;
+            let (p, q) = ((ys * cc - yc * sc) / det, (yc * ss - ys * sc) / det);
+            let (mut e, mut r) = (0.0, 0.0);
+            for i in start..start + 2400 {
+                let (s, c) = w(i).sin_cos();
+                e += y[i][0] * y[i][0];
+                r += (y[i][0] - p * s - q * c).powi(2);
+            }
+            assert!(10.0 * (r / e).log10() < -50.0, "at {start}: {} dB", 10.0 * (r / e).log10());
         }
     }
 }

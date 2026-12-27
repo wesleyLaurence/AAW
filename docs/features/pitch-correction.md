@@ -73,15 +73,18 @@ the skill could only report the notes that were off, by bar.
   voice; one of two semitones is.
 - **It is 130 ms late** (6260 frames at 48 kHz), the span ahead and the
   window heard, and the renderer makes up for it. The delay rests there.
-  Within a note it may be up to a period from rest, since it only jumps by
-  whole periods: 4 ms for a voice at 250 Hz, 24 ms for a bass's low E.
+  While the voice sounds, it jumps by whole periods toward rest whenever
+  it is more than 0.6 of a period (and 4 ms) away, so it stays within
+  that: 4 ms for a voice at 250 Hz, 14 ms for a bass's low E. Nearer rest
+  than that it cannot come while the note goes on, since only a whole
+  period is a join not heard.
   When the voice stops, the correction lets go within 30 ms whatever
   `speed_ms` is, and the delay jumps no more: breaths and consonants pass
   at the song's pitch, as late as the delay was. At the next stretch under
   -60 dBFS it fades back to rest over 4 ms, a jump not heard in silence;
   from there, silence or a click is the input that late, bit for bit, as is
   all of it with nothing ever corrected. A recording whose floor is over
-  -60 dBFS stays as late as it was until it is quiet. A new device reads
+  -60 dBFS stays within that 0.6 of a period until it is quiet. A new device reads
   silence until its delay has filled.
 - **One voice.** The channels are heard as one and moved together: a
   stereo lead is moved as one, a silent channel stays silent. Chords, a
@@ -90,8 +93,11 @@ the skill could only report the notes that were off, by bar.
 - **Bypassed, it stays in the chain** as its input late by its latency,
   still hearing the voice: the song's alignment does not move when it is
   turned off, and turned back on while playing it carries on, where a new
-  one would read silence for 130 ms. A render of it bypassed is the input
-  as it came, and its report says `bypass: true`.
+  one would read silence for 130 ms. Turned off in the middle of a note it
+  lets go of the correction at once and goes back toward rest by whole
+  periods while the note goes on, the rest of the way at the next quiet.
+  A render of it bypassed from the start is the input as it came, and its
+  report says `bypass: true`.
 - **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide. A
   change of `root` or `scale` while the song plays carries on with what was
   heard and the delay as it was, the new notes from the next 5 ms on: a new
@@ -167,7 +173,15 @@ the skill could only report the notes that were off, by bar.
   them apart); a short note more than 2 semitones from the notes around
   it was taken for a mishearing, which now needs the hops either side to
   disagree with it; and turning bypass off while playing made a new
-  device, silent for 130 ms, where now a bypassed one stays.
+  device, silent for 130 ms, where now a bypassed one stays. The fourth
+  found three: an octave misheard for more than one hop passed as a note,
+  its half period then used for the joins, where now a pitch an octave, a
+  twelfth or two octaves from the span is a mishearing however long it
+  lasts; bypassed in the middle of a note, it went back to rest by a jump
+  not lined up on the voice, heard as a comb (a sine came out 15 dB over
+  what was left, now more than 50 under); and on a recording never under
+  -60 dBFS the delay could stay a whole period from rest, where now joins
+  bring it within 0.6 of one while the voice sounds.
 
 ## Not done
 
