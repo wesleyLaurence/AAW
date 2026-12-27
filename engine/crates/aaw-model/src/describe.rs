@@ -372,8 +372,8 @@ const EXCITER: &[Field] = &[
     number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
 ];
 
-/// A pitch correction's fields. The root and the scale are set when it is
-/// made: a change of either fades through.
+/// A pitch correction's fields. A change of the root or the scale carries
+/// on from the voice heard so far.
 const PITCH_CORRECTION: &[Field] = &[
     choice("root", "Root", &crate::schema::SCALE_ROOTS, Initial::Text("C")),
     choice("scale", "Scale", &crate::schema::SCALE_NAMES, Initial::Text("chromatic")),

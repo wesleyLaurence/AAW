@@ -36,8 +36,9 @@
 //! they do on a tape run faster: a semitone moves them 6%.
 //!
 //! The device is `latency(rate)` frames late, which the renderer makes up
-//! for; the delay rests there. With nothing to correct it is the input that
-//! late, bit for bit.
+//! for; the delay rests there, and goes back there over 4 ms once the voice
+//! stops with nothing corrected. From there, with nothing to correct, it is
+//! the input that late, bit for bit.
 
 use crate::biquad::{butter, Cascade};
 use crate::envelope::Knob;
@@ -370,7 +371,9 @@ impl PitchCorrection {
             let astray = (now - median).abs() > ASTRAY;
             let now = if astray { median } else { now };
             let next = nearest(&self.notes, median);
-            if !t.voiced || (next != t.target && (median - next).abs() + HYSTERESIS < (median - t.target).abs()) {
+            // A note the scale no longer has (it changed while playing) gives way at once.
+            let kept = self.notes[(t.target as i64).rem_euclid(12) as usize];
+            if !t.voiced || !kept || (next != t.target && (median - next).abs() + HYSTERESIS < (median - t.target).abs()) {
                 t.target = next;
                 t.start = c;
             }
@@ -399,6 +402,11 @@ impl PitchCorrection {
         }
         let tau = if t.voiced { speed_ms / 1000.0 } else { (speed_ms / 1000.0).max(RELEASE_S) };
         t.applied = if tau <= 0.0 { t.wanted } else { t.applied + (1.0 - (-hop_s / tau).exp()) * (t.wanted - t.applied) };
+        // Let go of the last hundredth of a cent once the voice has stopped,
+        // so that the delay can go back to rest.
+        if !t.voiced && t.applied.abs() < 1e-4 {
+            t.applied = 0.0;
+        }
     }
 
     /// The input `delay` frames before the newest, between frames.
@@ -408,7 +416,9 @@ impl PitchCorrection {
         let pos = (self.frames - 1) as f64 - delay;
         let i = pos.floor();
         let t = pos - i;
-        let i = i as usize;
+        // Before the ring has filled, a frame before the first: through i64,
+        // so that it wraps into the ring's silence rather than stopping at 0.
+        let i = i as i64 as usize;
         if t == 0.0 {
             return self.ring[i & rm];
         }
@@ -514,13 +524,20 @@ impl PitchCorrection {
                 let jump = self.jump(self.delay, guess, period, length);
                 self.fade = Some(Fade { old: self.delay, left: length, length });
                 self.delay -= jump;
+            } else if self.fade.is_none() && off != 0.0 && !self.track.voiced && self.from == 0.0 && self.to == 0.0 {
+                // Nothing being corrected and no voice: back to rest, in time
+                // with the rest of the song, and from there the input as it came.
+                let length = (0.004 * self.rate).round() as usize;
+                self.fade = Some(Fade { old: self.delay, left: length, length });
+                self.delay = rest;
             }
         }
         self.values = values;
     }
 
-    /// Continues from `old`, which has the same scale: what it heard and the
-    /// delay it reads carry on, and the knobs glide.
+    /// Continues from `old`, the same effect, its scale perhaps another: what
+    /// it heard and the delay it reads carry on, the knobs glide, and the
+    /// notes are this one's from the next hop on.
     pub fn take_over(&mut self, old: &mut PitchCorrection) {
         std::mem::swap(&mut self.ring, &mut old.ring);
         std::mem::swap(&mut self.mono, &mut old.mono);
@@ -636,6 +653,8 @@ mod tests {
     #[test]
     fn silence_and_a_click_pass_late_by_the_latency_bit_for_bit() {
         let mut x = vec![[0.0; 2]; 20000];
+        // The first frame too: before the ring has filled, what is read is silence.
+        x[0] = [0.3, 0.3];
         x[3000] = [0.7, -0.2];
         x[9000] = [0.1, 0.0];
         let mut d = device(chromatic(), 0.0, 0.0, 0.0);
@@ -821,5 +840,37 @@ mod tests {
         second.take_over(&mut first);
         a.extend(run(&mut second, &x[half..], 512));
         assert_eq!(a, whole);
+    }
+
+    #[test]
+    fn after_a_corrected_note_it_goes_back_to_rest_and_the_input_as_it_came() {
+        // A sharp A for a second, moved, then silence and a click: the click is
+        // the input late by the latency, bit for bit, as are the frames round it.
+        let mut x = voice(|_| 69.3, 1.0);
+        x.extend(vec![[0.0; 2]; 48000]);
+        x[72000] = [0.5, -0.25];
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        let l = latency(RATE);
+        for i in 70000..x.len() - l {
+            assert_eq!(y[i + l], x[i], "frame {i}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_scale_while_playing_carries_on_with_no_gap() {
+        // A C# 10 cents sharp, chromatic, then C major takes over: no frame of
+        // the 130 ms after is silent, and the note goes to D.
+        let x = voice(|_| 61.1, 2.5);
+        let mut first = device(chromatic(), 0.0, 0.0, 0.0);
+        let half = 48000;
+        let mut y = run(&mut first, &x[..half], 512);
+        let mut second = device(classes(0, &[0, 2, 4, 5, 7, 9, 11]), 0.0, 0.0, 0.0);
+        second.take_over(&mut first);
+        y.extend(run(&mut second, &x[half..], 512));
+        assert!((pitch_at(&y, 30000) - 61.0).abs() < 0.03);
+        let after = &y[half..half + latency(RATE)];
+        let level = (after.iter().map(|f| f[0] * f[0]).sum::<f64>() / after.len() as f64).sqrt();
+        assert!(level > 0.1, "{level}");
+        assert!((pitch_at(&y, 100000) - 62.0).abs() < 0.03);
     }
 }

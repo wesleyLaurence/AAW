@@ -67,16 +67,22 @@ the skill could only report the notes that were off, by bar.
   semitone. A correction of a quarter tone is not heard as a change of
   voice; one of two semitones is.
 - **It is 130 ms late** (6260 frames at 48 kHz), the span ahead and the
-  window heard, and the renderer makes up for it. The delay rests there:
-  with nothing to correct, as in silence or a click, the output is the
-  input that late, bit for bit.
+  window heard, and the renderer makes up for it. The delay rests there.
+  Within a note it may be up to a period from rest, since it only jumps by
+  whole periods: 4 ms for a voice at 250 Hz, 24 ms for a bass's low E.
+  Once the voice stops and nothing is being corrected, it fades back to
+  rest over 4 ms; from there, silence or a click is the input that late,
+  bit for bit, as is all of it with nothing ever corrected. A new device
+  reads silence until its delay has filled.
 - **One voice.** The channels are heard as one and moved together: a
   stereo lead is moved as one, a silent channel stays silent. Chords, a
   choir or a mix have no one period, and come out with their notes moved
   together or not at all.
 - **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide. A
-  change of `root` or `scale` is another device, which the program fades
-  to.
+  change of `root` or `scale` while the song plays carries on with what was
+  heard and the delay as it was, the new notes from the next 5 ms on: a new
+  device would read silence for its first 130 ms. Its `id` is part of what
+  it is, so of two in one chain each carries on only from itself.
 - **Measured on 30 seconds of a sung acapella** (a scratch copy), made 35
   cents sharp throughout. The pitch's median distance from the nearest
   semitone went from +30 cents to +3 with the defaults and +1.7 hard
@@ -122,6 +128,14 @@ the skill could only report the notes that were off, by bar.
 - **The defaults keep the vibrato and half the drift.** The book's
   unheard tuning: notes brought onto pitch with the voice's own movement
   left. The heard effect is three fields set to 0, which `describe` says.
+
+- **Found in review** (four, all fixed with tests that fail without the
+  fix): a new device's first 130 ms repeated its first frame, a position
+  before the ring's start stopping at its first frame rather than wrapping
+  into its silence; a change of root or scale made a new device, silent
+  for 130 ms; after a correction the delay stayed up to a period from rest
+  for good, the part early or late against the song; and two in one chain
+  could take over each other's input, without the id in the signature.
 
 ## Not done
 

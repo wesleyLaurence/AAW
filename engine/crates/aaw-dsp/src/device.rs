@@ -227,10 +227,13 @@ impl Plan {
                 latency = exciter::LATENCY;
                 hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
             }
-            // The scale's notes are what it hears the voice against.
+            // A change of root or scale takes over the input and the voice
+            // heard, which a fresh device would take 130 ms to fill; its id
+            // is part of it, so that one pitch correction of a chain takes
+            // over only the one it is.
             Effect::PitchCorrection(p) => {
                 latency = pitch_correction::latency(rate as f64);
-                hash(("pitch_correction", p.root_class(), p.degrees()))
+                hash(("pitch_correction", p.id.as_deref()))
             }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding. A delay is not part of it: a
@@ -778,6 +781,26 @@ mod offline_tests {
         assert_eq!(plan(3.4, None).signature, plan(60.0, None).signature);
         assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, Some("trim")).signature);
         assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, None).signature);
+    }
+
+    #[test]
+    fn a_pitch_corrections_scale_is_not_its_signature_so_a_new_one_takes_over_the_voice() {
+        let plan = |root: &str, scale: &str, id: Option<&str>| {
+            let e = aaw_model::Effect::PitchCorrection(aaw_model::PitchCorrection {
+                id: id.map(str::to_string),
+                root: root.into(),
+                scale: scale.into(),
+                speed_ms: 20.0,
+                vibrato_percent: 100.0,
+                drift_percent: 50.0,
+                bypass: false,
+            });
+            Plan::new(&e, BTreeMap::new(), 48000, &aaw_model::TempoMap::constant(120.0), &mut Kernels::default())
+        };
+        assert_eq!(plan("C", "chromatic", Some("tune")).signature, plan("A", "minor", Some("tune")).signature);
+        assert_eq!(plan("C", "chromatic", None).signature, plan("D", "blues", None).signature);
+        assert_ne!(plan("C", "chromatic", Some("lead")).signature, plan("C", "chromatic", Some("double")).signature);
+        assert_eq!(plan("C", "chromatic", None).latency, crate::pitch_correction::latency(48000.0));
     }
 
     #[test]
