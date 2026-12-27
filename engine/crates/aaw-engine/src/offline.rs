@@ -327,6 +327,31 @@ pub fn stems(path: &Path, rows: &[&str], section: Option<&str>, devices: crate::
     Ok((p.session.sample_rate, out))
 }
 
+/// The mix of the whole song `p`, the master's output as a render's
+/// `mix.wav` has it but in memory and as the frames' own numbers, with no
+/// refusal of a peak at or over full scale; `devices` are the caches of `p`
+/// as it is given. `daw export --stems` renders a song made from the
+/// person's for each family with it.
+pub fn mix_of(p: &Project, directory: &Path, devices: crate::custom::Caches) -> Result<Vec<Frame>, String> {
+    let (total, _) = extent(p, None)?;
+    let mut cache = Cache::default();
+    cache.set_devices(devices);
+    let program = Arc::new(compile_scoped(p, directory, &mut cache, Scope::Song)?);
+    let block_size = RenderOptions::default().block_size;
+    let mut renderer = Renderer::new(program.clone(), 0, block_size);
+    let mut block = vec![[0.0; 2]; block_size];
+    let mut mix: Vec<Frame> = Vec::with_capacity(total as usize);
+    while !renderer.finished() {
+        let heard = renderer.heard();
+        let n = block_size.min(program.total + program.latency - renderer.position());
+        renderer.render(&mut block[..n], |_, _, _| {});
+        let lo = (-heard).clamp(0, n as i64) as usize;
+        let hi = (total - heard).clamp(0, n as i64) as usize;
+        mix.extend_from_slice(&block[lo..hi]);
+    }
+    Ok(mix)
+}
+
 /// Renders a project the way `daw render` does: the whole song, one track,
 /// group or return as its stem, or one section.
 pub fn render(path: &Path, opts: &RenderOptions) -> Result<Value, String> {

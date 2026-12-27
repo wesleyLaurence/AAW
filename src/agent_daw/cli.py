@@ -598,6 +598,16 @@ def parser():
     export.add_argument(
         "--ceiling", type=float, default=-0.1, help="The highest sample peak a gain may reach, dBFS"
     )
+    export.add_argument(
+        "--stems",
+        metavar="FAMILY,...",
+        nargs="?",
+        const="",
+        help="A WAV of each family instead, groups or tracks by ID or name (each group at the top "
+        "and each track in none unless given), with its share of the returns and without the "
+        "master chain, checked to sum to the mix; --to names their folder, exports/TITLE stems "
+        "unless given",
+    )
     export.add_argument("--render", type=Path, help="A render to export instead of the latest")
     export.add_argument("--replace", action="store_true", help="Write over an existing file, and a version of the name")
     export.add_argument(
@@ -780,7 +790,21 @@ def execute(a):
     if a.command == "transcribe":
         return transcribe(a)
     if a.command == "export":
-        from .export import export
+        from .export import export, export_stems
+
+        if a.stems is not None:
+            refused = {"--bitrate": a.bitrate, "--peak": a.peak, "--lufs": a.lufs, "--match": a.match, "--render": a.render, "--save-version": a.save_version}
+            given = [k for k, v in refused.items() if v is not None]
+            if given:
+                raise ValueError(f"{', '.join(given)} {'does' if len(given) == 1 else 'do'} not go with --stems: stems are WAVs of the song as it is, at one gain")
+            if a.bars is not None or a.section is not None:
+                if sum(v is not None for v in (a.bars, a.section, a.start or a.end)) > 1:
+                    raise ValueError("A range is --start and --end, --bars or --section, one of them")
+            names = [n.strip() for n in a.stems.split(",") if n.strip()]
+            return export_stems(
+                a.project, names, a.to, start=a.start, end=a.end, bars=a.bars, section=a.section,
+                sample_rate=a.sample_rate, bits=a.bits, gain=a.gain, ceiling=a.ceiling, replace=a.replace,
+            )
 
         if a.bitrate is not None and not 64 <= a.bitrate <= 320:
             raise ValueError("bitrate must be 64–320 kb/s")

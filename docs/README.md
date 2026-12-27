@@ -57,6 +57,7 @@ Built:
 | [timeline](features/timeline.md) | `daw timeline`: beats and seconds, end alignment, fitting the length |
 | [join checks](features/join-checks.md) | `daw joins`: each join of an edited song, and the file's length |
 | [export](features/export.md) | `daw export`: what is heard of the song, whole or a range, as a named WAV, AIFF, FLAC, AAC or MP3 file in `exports/` |
+| [stems by family](features/family-stems.md) | `daw export --stems`: a WAV of each group or track family, with its share of the returns and without the master chain, checked to sum to the mix |
 | [skills](features/skills.md) | Where a skill and its sounds live, out of Git, and what goes in one |
 | [what every session is given](features/agent-context.md) | `SONG.md` in every project and the `AGENTS.md` that imports it, a project's own skills, the person's instructions and taste under the root's `.claude/rules/`, and what a session started in a project's folder or at the root has |
 | [new and untitled projects](features/new-and-untitled-projects.md) | The app's launch on Untitled, File › New, Save As…, the project index, `daw projects`, `daw move` and `daw copy` |

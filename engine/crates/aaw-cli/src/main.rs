@@ -33,6 +33,7 @@ use std::time::Duration;
 
 mod batch;
 mod align;
+mod families;
 mod follow;
 mod warp;
 mod generate;
@@ -344,6 +345,19 @@ enum Top {
     },
     /// List every scheduled hit: its start frame, track, pad and release frame.
     Schedule { project: Song },
+    /// What `daw export --stems` writes from: the song without its master
+    /// chain, and each family with every track outside it muted, as float
+    /// WAVs in OUTPUT.
+    #[command(hide = true)]
+    Families {
+        project: Song,
+        /// Groups and tracks by their IDs or names; each group at the top
+        /// of the song and each track in none unless given.
+        #[arg(long, value_delimiter = ',')]
+        families: Vec<String>,
+        #[arg(long)]
+        output: PathBuf,
+    },
 
     /// Run a session host for the project until interrupted or closed. Other
     /// `daw` commands reach it; each change prints to stderr as it lands.
@@ -2394,6 +2408,7 @@ fn run(cli: &Cli) -> Result<Json> {
             .map(value)
         }
         Top::Align { project, a, b, section, max_ms, dry_run } => align::run(cli, project, a, b, section.as_deref(), *max_ms, *dry_run),
+        Top::Families { project, families, output } => families::run(project, families, output),
         Top::Schedule { project } => {
             let p = aaw_model::load(&files(project), false).map_err(text)?;
             let triggers: Vec<Json> = schedule(&p)
@@ -3653,6 +3668,7 @@ fn name(top: &Top) -> String {
         Top::Render { .. } => "render".into(),
         Top::Align { .. } => "align".into(),
         Top::Schedule { .. } => "schedule".into(),
+        Top::Families { .. } => "families".into(),
         Top::Host { .. } => "host".into(),
         Top::Close { .. } => "close".into(),
         Top::Play { .. } => "play".into(),

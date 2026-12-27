@@ -166,7 +166,9 @@ track render. Full mixes point from `renders/latest.json`; previews use
 `renders/latest-preview.json`. `renders/` keeps the newest three full renders
 and three previews, so export a render that is to be kept; `daw export
 --save-version` also keeps the song it was cut from, which `daw version
-restore` brings back (`daw version --help`). `daw listen` and
+restore` brings back (`daw version --help`). Stems to deliver, each family
+with its share of the returns, unlimited and checked to sum to the mix, are
+`daw export --stems` (`daw describe export.stems`). `daw listen` and
 `daw compare` measure audio; do not claim listening when only numerical
 analysis was performed
 (`daw describe listen`). A render's `overlap` names the pairs of stems that put
