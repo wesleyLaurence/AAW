@@ -372,6 +372,16 @@ const EXCITER: &[Field] = &[
     number("mix_percent", "Mix", 0.0, 100.0, 50.0, "%"),
 ];
 
+/// A pitch correction's fields. A change of the root or the scale carries
+/// on from the voice heard so far.
+const PITCH_CORRECTION: &[Field] = &[
+    choice("root", "Root", &crate::schema::SCALE_ROOTS, Initial::Text("C")),
+    choice("scale", "Scale", &crate::schema::SCALE_NAMES, Initial::Text("chromatic")),
+    number("speed_ms", "Speed", 0.0, 1000.0, 20.0, "ms"),
+    number("vibrato_percent", "Vibrato", 0.0, 100.0, 100.0, "%"),
+    number("drift_percent", "Drift", 0.0, 100.0, 50.0, "%"),
+];
+
 /// A MIDI effect's fields, as the device panel before the instrument draws
 /// them; none is a lane target. The semitone fields are whole numbers.
 pub const ARPEGGIATOR: &[Field] = &[
@@ -579,6 +589,7 @@ pub fn effect(kind: &str) -> &'static [Field] {
         "overdrive" => OVERDRIVE,
         "amp" => AMP,
         "exciter" => EXCITER,
+        "pitch_correction" => PITCH_CORRECTION,
         "utility" => UTILITY,
         "rack" => RACK,
         "arpeggiator" => ARPEGGIATOR,

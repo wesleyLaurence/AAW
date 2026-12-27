@@ -835,3 +835,62 @@ def test_exciter_adds_the_bands_harmonics_and_nothing_under_it(tmp_path):
     for bad, field in [({"drive_db": 25}, "drive_db"), ({"band": "middle"}, "band"), ({"harmonics": "all"}, "harmonics"), ({"frequency_hz": 10}, "frequency_hz")]:
         with pytest.raises(ValueError, match=field):
             run_chain(tmp_path / f"bad-{field}", [excite | bad], voice)
+
+
+def pitch_hz(y, start, end, near):
+    """The frequency of the sine in `y` between `start` and `end` seconds, to
+    a hundredth of a hertz, searched within 6% of `near`."""
+    part = y[int(start * SR) : int(end * SR), 0]
+    t = np.arange(len(part)) / SR
+    grid = np.arange(near * 0.94, near * 1.06, 0.01)
+    power = [abs(np.sum(part * np.exp(-2j * np.pi * f * t))) for f in grid]
+    return grid[int(np.argmax(power))]
+
+
+def cents(a, b):
+    return 1200 * np.log2(a / b)
+
+
+def test_pitch_correction_moves_a_voice_onto_the_notes_of_its_scale(tmp_path):
+    """A pitch correction moves a voice's pitch onto the nearest note of its
+    scale and makes up for its latency; silence passes as it came; speed_ms
+    is how fast, and a lane moves it; root and scale choose the notes."""
+    sharp = tone(440 * 2 ** (30 / 1200), 3, amp=0.3)
+    tune = {"type": "pitch_correction", "speed_ms": 0}
+    tuned, report = run_chain(tmp_path / "tuned", [tune], sharp)
+    assert report == [{"type": "pitch_correction", "latency_frames": 6260}]
+    # On A, where it starts, and as long as it lasts.
+    for start in [0.2, 1.0, 2.0]:
+        assert abs(cents(pitch_hz(tuned, start, start + 0.5, 440), 440)) < 1
+    # Its level is the voice's: nothing lost at the joins.
+    assert abs(level_db(tuned[SR // 2 : 5 * SR // 2]) - level_db(sharp[SR // 2 : 5 * SR // 2])) < 0.05
+    # Silence with a click in it is the input, the latency made up for.
+    click = np.zeros((SR, 2))
+    click[SR // 3] = [0.5, -0.25]
+    same, _ = run_chain(tmp_path / "click", [tune], click)
+    assert np.array_equal(same, click.astype(np.float32))
+    # Bypassed, it stays in the chain as its input late by its latency, made up
+    # for: the voice as it came, so that turned back on while playing it
+    # carries on.
+    passed, report = run_chain(tmp_path / "bypassed", [tune | {"bypass": True}], sharp)
+    assert report == [{"type": "pitch_correction", "bypass": True}]
+    assert np.array_equal(passed, sharp.astype(np.float32))
+    # A slow speed is part way there after a quarter second.
+    slow, _ = run_chain(tmp_path / "slow", [tune | {"speed_ms": 500}], sharp)
+    part = cents(pitch_hz(slow, 0.2, 0.3, 440), 440)
+    assert 5 < part < 25
+    # A lane: at 1000 ms for the first second, then at once.
+    lane = {0: {"speed_ms": [(0, 1000, "hold"), (2, 0)]}}
+    moved, _ = run_chain(tmp_path / "moved", [tune], sharp, automation=lane)
+    assert cents(pitch_hz(moved, 0.1, 0.3, 440), 440) > 20
+    assert abs(cents(pitch_hz(moved, 1.5, 2.0, 440), 440)) < 1
+    # In C major a C# 10 cents sharp is nearer D; in D major it is C#.
+    c_sharp = tone(440 * 2 ** ((61.1 - 69) / 12), 2, amp=0.3)
+    in_c, _ = run_chain(tmp_path / "c", [tune | {"scale": "major"}], c_sharp)
+    assert abs(cents(pitch_hz(in_c, 1.0, 1.5, 294), 440 * 2 ** ((62 - 69) / 12))) < 1
+    in_d, _ = run_chain(tmp_path / "d", [tune | {"scale": "major", "root": "D"}], c_sharp)
+    assert abs(cents(pitch_hz(in_d, 1.0, 1.5, 277), 440 * 2 ** ((61 - 69) / 12))) < 1
+    # Past its ranges and choices it is refused.
+    for bad, field in [({"speed_ms": 1001}, "speed_ms"), ({"vibrato_percent": -1}, "vibrato_percent"), ({"scale": "raga"}, "scale"), ({"root": "H"}, "root")]:
+        with pytest.raises(ValueError, match=field):
+            run_chain(tmp_path / f"bad-{field}", [tune | bad], sharp)

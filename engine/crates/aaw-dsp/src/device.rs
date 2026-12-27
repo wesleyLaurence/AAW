@@ -14,6 +14,7 @@ use crate::meter::Ring;
 use crate::modulation::{Flanger, Grid, Phaser, Sweep, Tremolo};
 use crate::amp::{self, Amp};
 use crate::exciter::{self, Exciter};
+use crate::pitch_correction::{self, PitchCorrection};
 use crate::overdrive::Overdrive;
 use crate::reverb::{Kernel, Reverb, Shape};
 use crate::saturation::Saturation;
@@ -226,6 +227,14 @@ impl Plan {
                 latency = exciter::LATENCY;
                 hash(("exciter", e.band, e.harmonics, e.frequency_hz.to_bits()))
             }
+            // A change of root or scale takes over the input and the voice
+            // heard, which a fresh device would take 130 ms to fill; its id
+            // is part of it, so that one pitch correction of a chain takes
+            // over only the one it is.
+            Effect::PitchCorrection(p) => {
+                latency = pitch_correction::latency(rate as f64);
+                hash(("pitch_correction", p.id.as_deref()))
+            }
             // A polarity flip or a sum to mono is a jump, so a change of either
             // fades through rather than gliding. A delay is not part of it: a
             // new one crossfades from the old one's tap, from the input both
@@ -348,6 +357,7 @@ pub enum Device {
     Overdrive(Overdrive),
     Amp(Box<Amp>),
     Exciter(Box<Exciter>),
+    PitchCorrection(Box<PitchCorrection>),
     Utility(Utility),
     /// An analyzer, which changes nothing: what it shows is read from the
     /// unit's ring.
@@ -588,6 +598,15 @@ impl Unit {
                 rate,
                 max_block,
             ))),
+            Effect::PitchCorrection(p) => Device::PitchCorrection(Box::new(PitchCorrection::new(
+                pitch_correction::classes(p.root_class(), p.degrees()),
+                knob("speed_ms", p.speed_ms),
+                knob("vibrato_percent", p.vibrato_percent),
+                knob("drift_percent", p.drift_percent),
+                p.bypass,
+                rate,
+                max_block,
+            ))),
             Effect::Utility(u) => Device::Utility(Utility::new(
                 u.invert,
                 u.mono,
@@ -653,6 +672,7 @@ impl Unit {
             Device::Overdrive(d) => d.process(x, clock),
             Device::Amp(d) => d.process(x, clock),
             Device::Exciter(d) => d.process(x, clock),
+            Device::PitchCorrection(d) => d.process(x, clock),
             Device::Utility(d) => d.process(x, clock),
             Device::Analyzer => {}
             Device::Offline(d) => d.process(x, clock),
@@ -703,6 +723,7 @@ impl Unit {
             (Device::Overdrive(new), Device::Overdrive(was)) => new.take_over(was),
             (Device::Amp(new), Device::Amp(was)) => new.take_over(was),
             (Device::Exciter(new), Device::Exciter(was)) => new.take_over(was),
+            (Device::PitchCorrection(new), Device::PitchCorrection(was)) => new.take_over(was),
             (Device::Utility(new), Device::Utility(was)) => new.take_over(was),
             (Device::Live(new), Device::Live(was)) => new.take_over(was.as_mut()),
             _ => {}
@@ -761,6 +782,26 @@ mod offline_tests {
         assert_eq!(plan(3.4, None).signature, plan(60.0, None).signature);
         assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, Some("trim")).signature);
         assert_ne!(plan(3.4, Some("align")).signature, plan(3.4, None).signature);
+    }
+
+    #[test]
+    fn a_pitch_corrections_scale_is_not_its_signature_so_a_new_one_takes_over_the_voice() {
+        let plan = |root: &str, scale: &str, id: Option<&str>| {
+            let e = aaw_model::Effect::PitchCorrection(aaw_model::PitchCorrection {
+                id: id.map(str::to_string),
+                root: root.into(),
+                scale: scale.into(),
+                speed_ms: 20.0,
+                vibrato_percent: 100.0,
+                drift_percent: 50.0,
+                bypass: false,
+            });
+            Plan::new(&e, BTreeMap::new(), 48000, &aaw_model::TempoMap::constant(120.0), &mut Kernels::default())
+        };
+        assert_eq!(plan("C", "chromatic", Some("tune")).signature, plan("A", "minor", Some("tune")).signature);
+        assert_eq!(plan("C", "chromatic", None).signature, plan("D", "blues", None).signature);
+        assert_ne!(plan("C", "chromatic", Some("lead")).signature, plan("C", "chromatic", Some("double")).signature);
+        assert_eq!(plan("C", "chromatic", None).latency, crate::pitch_correction::latency(48000.0));
     }
 
     #[test]

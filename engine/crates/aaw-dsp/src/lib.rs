@@ -18,6 +18,7 @@ pub mod loudness;
 pub mod meter;
 pub mod modulation;
 pub mod overdrive;
+pub mod pitch_correction;
 pub mod resample;
 pub mod reverb;
 pub mod saturation;

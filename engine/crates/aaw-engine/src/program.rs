@@ -125,9 +125,12 @@ pub struct DeviceProgram {
     /// The latency of the devices before this one in its chain.
     pub upstream: usize,
     pub key: Option<Key>,
+    /// A bypassed effect kept in the chain, passing its input through.
+    pub bypassed: bool,
 }
 
-/// A channel's inserts. Bypassed effects are not processed.
+/// A channel's inserts. Bypassed effects are not processed, but for a pitch
+/// correction, which stays as its input late by its latency (see `chain`).
 #[derive(Debug, Default)]
 pub struct ChainProgram {
     pub devices: Vec<DeviceProgram>,
@@ -1214,10 +1217,22 @@ fn chain(
     // the report.
     let mut outer: Option<(usize, BTreeMap<String, Arc<Envelope>>)> = None;
     for (flat, (place, effect, silent)) in Effect::flat(effects).into_iter().enumerate() {
-        if silent {
+        // A bypassed pitch correction stays, its input late by its latency:
+        // it goes on hearing the voice, so that turned back on while playing
+        // it carries on rather than starting with 130 ms to fill, and the
+        // song's alignment does not move when it is turned off.
+        let passes = silent && matches!(effect, Effect::PitchCorrection(_));
+        if silent && !passes {
             out.effects.push((effect.kind(), None));
             continue;
         }
+        let held;
+        let effect = if passes {
+            held = effect.with_bypass(true);
+            &held
+        } else {
+            effect
+        };
         let own = match place.inner {
             None => lanes(place.index),
             Some(j) => {
@@ -1244,6 +1259,7 @@ fn chain(
             plan,
             upstream,
             key: None,
+            bypassed: passes,
         });
     }
     out

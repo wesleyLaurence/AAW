@@ -3161,6 +3161,32 @@ pub struct Exciter {
     pub bypass: bool,
 }
 
+/// A pitch correction: one voice's pitch moved to the nearest note of
+/// `scale` on `root`, at `speed_ms`, keeping `vibrato_percent` of its
+/// vibrato and `drift_percent` of its slow wander.
+#[derive(Clone, Debug)]
+pub struct PitchCorrection {
+    pub id: Option<String>,
+    pub root: String,
+    pub scale: String,
+    pub speed_ms: f64,
+    pub vibrato_percent: f64,
+    pub drift_percent: f64,
+    pub bypass: bool,
+}
+
+impl PitchCorrection {
+    /// The root as a pitch class, 0 for C.
+    pub fn root_class(&self) -> i64 {
+        SCALE_ROOTS.iter().position(|r| *r == self.root).unwrap_or(0) as i64
+    }
+
+    /// The scale's semitones from the root.
+    pub fn degrees(&self) -> &'static [i64] {
+        SCALES.iter().find(|(name, _)| *name == self.scale).map_or(SCALES[13].1, |(_, d)| d)
+    }
+}
+
 /// Which channels a utility flips the polarity of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Invert {
@@ -3289,13 +3315,14 @@ pub enum Effect {
     Overdrive(Overdrive),
     Amp(Amp),
     Exciter(Exciter),
+    PitchCorrection(PitchCorrection),
     Utility(Utility),
     Analyzer(Analyzer),
     Rack(Rack),
     Device(Device),
 }
 
-pub const EFFECT_TYPES: [&str; 21] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "exciter", "utility", "analyzer", "rack", "device"];
+pub const EFFECT_TYPES: [&str; 22] = ["filter", "eq", "compressor", "limiter", "clipper", "de_esser", "gate", "delay", "reverb", "chorus", "tremolo", "phaser", "flanger", "saturation", "overdrive", "amp", "exciter", "pitch_correction", "utility", "analyzer", "rack", "device"];
 
 /// An effect of a chain with where it is: its place in the chain, and for an
 /// effect inside a rack, the rack's place and its own within the rack.
@@ -3338,6 +3365,7 @@ impl Effect {
             Effect::Overdrive(_) => "overdrive",
             Effect::Amp(_) => "amp",
             Effect::Exciter(_) => "exciter",
+            Effect::PitchCorrection(_) => "pitch_correction",
             Effect::Utility(_) => "utility",
             Effect::Analyzer(_) => "analyzer",
             Effect::Rack(_) => "rack",
@@ -3366,6 +3394,7 @@ impl Effect {
             Effect::Overdrive(x) => x.bypass = bypass,
             Effect::Amp(x) => x.bypass = bypass,
             Effect::Exciter(x) => x.bypass = bypass,
+            Effect::PitchCorrection(x) => x.bypass = bypass,
             Effect::Utility(x) => x.bypass = bypass,
             Effect::Analyzer(x) => x.bypass = bypass,
             Effect::Rack(x) => x.bypass = bypass,
@@ -3457,6 +3486,7 @@ impl Effect {
             Effect::Overdrive(e) => e.id.as_deref(),
             Effect::Amp(e) => e.id.as_deref(),
             Effect::Exciter(e) => e.id.as_deref(),
+            Effect::PitchCorrection(e) => e.id.as_deref(),
             Effect::Utility(e) => e.id.as_deref(),
             Effect::Analyzer(e) => e.id.as_deref(),
             Effect::Rack(e) => e.id.as_deref(),
@@ -3483,6 +3513,7 @@ impl Effect {
             Effect::Overdrive(e) => e.bypass,
             Effect::Amp(e) => e.bypass,
             Effect::Exciter(e) => e.bypass,
+            Effect::PitchCorrection(e) => e.bypass,
             Effect::Utility(e) => e.bypass,
             Effect::Analyzer(e) => e.bypass,
             Effect::Rack(e) => e.bypass,
@@ -3541,7 +3572,7 @@ impl Effect {
                 ctx.error(
                     "union_tag_invalid",
                     format!(
-                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'amp', 'exciter', 'utility', 'analyzer', 'rack', 'device'",
+                        "Input tag '{}' found using 'type' does not match any of the expected tags: 'filter', 'eq', 'compressor', 'limiter', 'clipper', 'de_esser', 'gate', 'delay', 'reverb', 'chorus', 'tremolo', 'phaser', 'flanger', 'saturation', 'overdrive', 'amp', 'exciter', 'pitch_correction', 'utility', 'analyzer', 'rack', 'device'",
                         crate::value::py_str(other)
                     ),
                 );
@@ -3588,6 +3619,7 @@ impl Effect {
                 "clean_below_hz", "output_db", "mix_percent", "bypass",
             ],
             "exciter" => &["type", "id", "band", "frequency_hz", "harmonics", "drive_db", "mix_percent", "bypass"],
+            "pitch_correction" => &["type", "id", "root", "scale", "speed_ms", "vibrato_percent", "drift_percent", "bypass"],
             "utility" => &["type", "id", "gain_db", "pan", "width_percent", "mono", "mono_below_hz", "invert", "delay_ms", "bypass"],
             "analyzer" => &["type", "id", "bypass"],
             "rack" => &["type", "id", "name", "effects", "bypass"],
@@ -4012,6 +4044,25 @@ impl Effect {
                     }))
                 })()
             }
+            "pitch_correction" => {
+                let root = f.opt(ctx, "root", "C", |c, x| v::literal_str(c, x, &SCALE_ROOTS));
+                let scale = f.opt(ctx, "scale", "chromatic", |c, x| v::literal_str(c, x, &SCALE_NAMES));
+                let speed_ms = float(ctx, "speed_ms", 20.0, Bounds::ge_le("0", "1000"));
+                let vibrato_percent = float(ctx, "vibrato_percent", 100.0, Bounds::ge_le("0", "100"));
+                let drift_percent = float(ctx, "drift_percent", 50.0, Bounds::ge_le("0", "100"));
+                let bypass = f.opt(ctx, "bypass", false, v::boolean);
+                (|| {
+                    Some(Effect::PitchCorrection(PitchCorrection {
+                        id: id?,
+                        root: root?.to_string(),
+                        scale: scale?.to_string(),
+                        speed_ms: speed_ms?,
+                        vibrato_percent: vibrato_percent?,
+                        drift_percent: drift_percent?,
+                        bypass: bypass?,
+                    }))
+                })()
+            }
             "utility" => {
                 let gain_db = float(ctx, "gain_db", 0.0, Bounds::ge_le("-96", "24"));
                 let pan = float(ctx, "pan", 0.0, Bounds::ge_le("-1", "1"));
@@ -4299,6 +4350,13 @@ impl Effect {
                 o.str("harmonics", e.harmonics.as_str(), "both");
                 o.float("drive_db", e.drive_db, 12.0);
                 o.float("mix_percent", e.mix_percent, 50.0);
+            }
+            Effect::PitchCorrection(e) => {
+                o.str("root", &e.root, "C");
+                o.str("scale", &e.scale, "chromatic");
+                o.float("speed_ms", e.speed_ms, 20.0);
+                o.float("vibrato_percent", e.vibrato_percent, 100.0);
+                o.float("drift_percent", e.drift_percent, 50.0);
             }
             Effect::Utility(e) => {
                 o.float("gain_db", e.gain_db, 0.0);

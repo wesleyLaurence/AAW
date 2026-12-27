@@ -132,7 +132,11 @@ stream is cut into blocks, and processing never allocates.
   four or eight times the rate through the clipper's kernels, then its tone
   knobs and a cabinet as equalizer bands. So is the exciter (`exciter.rs`):
   a band made an analytic signal by Niemitalo's allpass pair, its angle
-  multiplied at four times the rate through the same kernels. So is the
+  multiplied at four times the rate through the same kernels. So is pitch
+  correction (`pitch_correction.rs`): YIN heard 100 ms ahead, the note
+  chosen by a median over the span, and a delay read faster or slower
+  through a windowed sinc, jumping by whole periods lined up between frames.
+  So is the
   limiter's `true_peak` (`truepeak.rs`): the level between the samples as a
   render's report estimates it, through the filter of `resample_poly(x, 4,
   1)` a frame at a time, with the limiter's window 19 frames longer so that
@@ -500,6 +504,11 @@ unfreeze` are the terminal's way.
   structure, such as an added, removed or bypassed effect, another delay time
   or reverb response, or an added or removed track, is swapped in at the bottom
   of a 5 ms fade out and back in, and the devices still there keep their state.
+  Which old device a new one is, is found as a diff lines two texts up: by
+  the longest run of device signatures the two chains share in order, so an
+  effect added in front of another of its kind, with other effects between
+  them, starts empty and the one already there goes on. Two of a kind side
+  by side cannot be told apart without ids: the first goes on.
 - **The transport** moves only the voices. Stop, locate and loop jumps let the
   old position ring out for 5 ms without new hits and fade in voices picked up
   mid-sample; hits at the new position play in full. Effects run on, so a
