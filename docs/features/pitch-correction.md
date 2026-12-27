@@ -87,6 +87,11 @@ the skill could only report the notes that were off, by bar.
   stereo lead is moved as one, a silent channel stays silent. Chords, a
   choir or a mix have no one period, and come out with their notes moved
   together or not at all.
+- **Bypassed, it stays in the chain** as its input late by its latency,
+  still hearing the voice: the song's alignment does not move when it is
+  turned off, and turned back on while playing it carries on, where a new
+  one would read silence for 130 ms. A render of it bypassed is the input
+  as it came, and its report says `bypass: true`.
 - **Lanes:** `speed_ms`, `vibrato_percent` and `drift_percent` glide. A
   change of `root` or `scale` while the song plays carries on with what was
   heard and the delay as it was, the new notes from the next 5 ms on: a new
@@ -156,7 +161,13 @@ the skill could only report the notes that were off, by bar.
   effect added during play in front of another of its kind took that one's
   state, the one already there starting silent. The engine now lines a
   new chain up with the old one by the longest run of signatures they
-  share, for every kind of device.
+  share, for every kind of device. The third found three: two of a kind
+  side by side are the same signatures whether one was added after the
+  other or in front, so the first goes on (now said, and tested; ids tell
+  them apart); a short note more than 2 semitones from the notes around
+  it was taken for a mishearing, which now needs the hops either side to
+  disagree with it; and turning bypass off while playing made a new
+  device, silent for 130 ms, where now a bypassed one stays.
 
 ## Not done
 

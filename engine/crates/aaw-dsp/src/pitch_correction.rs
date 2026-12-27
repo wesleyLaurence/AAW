@@ -67,8 +67,9 @@ const HYSTERESIS: f64 = 0.5;
 /// How far from the pitch sung around it another pitch may be and still be
 /// the same note's: a vibrato's whole swing, not the next note's.
 const NEIGHBOUR: f64 = 0.9;
-/// A pitch this far from the median is a mishearing (an octave), and the
-/// median is taken for it.
+/// A pitch this far from the median, that neither hop beside it agrees
+/// with, is a mishearing (an octave), and the median is taken for it; one
+/// they agree with is a short note.
 const ASTRAY: f64 = 2.0;
 /// Hops unvoiced before the correction lets go: a dropout of the detector
 /// inside a note is held over.
@@ -230,10 +231,12 @@ pub struct PitchCorrection {
     pub vibrato: Knob,
     pub drift: Knob,
     values: [Vec<f64>; 3],
+    /// Bypassed: it goes on hearing the voice, and plays its input at rest.
+    bypassed: bool,
 }
 
 impl PitchCorrection {
-    pub fn new(notes: [bool; 12], speed: Knob, vibrato: Knob, drift: Knob, rate: f64, max_block: usize) -> PitchCorrection {
+    pub fn new(notes: [bool; 12], speed: Knob, vibrato: Knob, drift: Knob, bypassed: bool, rate: f64, max_block: usize) -> PitchCorrection {
         let (factor, hop) = steps(rate);
         let analysis = rate / factor as f64;
         let latency = latency(rate);
@@ -276,6 +279,7 @@ impl PitchCorrection {
             vibrato,
             drift,
             values: [0; 3].map(|_| vec![0.0; max_block]),
+            bypassed,
         }
     }
 
@@ -378,7 +382,8 @@ impl PitchCorrection {
         } else {
             self.span.sort_unstable_by(f64::total_cmp);
             let whole = self.span[self.span.len() / 2];
-            let astray = (now - whole).abs() > ASTRAY;
+            let agrees = |j: usize| (pitch(j) - now).abs() < 1.0;
+            let astray = (now - whole).abs() > ASTRAY && !agrees(c.wrapping_sub(1)) && !agrees(c + 1);
             let now = if astray { whole } else { now };
             // The median of the span's pitches near this one: a vibrato's
             // whole swing, but not the notes either side of a short one,
@@ -514,7 +519,10 @@ impl PitchCorrection {
             if self.frames % self.hop == 0 {
                 self.analyse(speeds[i].max(0.0), vibratos[i].clamp(0.0, 100.0) / 100.0, drifts[i].clamp(0.0, 100.0) / 100.0);
                 self.from = self.to;
-                self.to = self.track.applied;
+                self.to = if self.bypassed { 0.0 } else { self.track.applied };
+                if self.bypassed {
+                    self.from = 0.0;
+                }
                 self.at = 0;
             }
             self.at += 1;
@@ -539,7 +547,14 @@ impl PitchCorrection {
             let period = if self.track.period > 0.0 { self.track.period } else { 0.01 * self.rate };
             let limit = period.max(0.004 * self.rate);
             let off = self.delay - rest;
-            if self.fade.is_none() && self.track.voiced && off.abs() > limit {
+            if self.bypassed {
+                // Back to rest, over the fade, and held there.
+                if self.fade.is_none() && off != 0.0 {
+                    let length = (0.004 * self.rate).round() as usize;
+                    self.fade = Some(Fade { old: self.delay, left: length, length });
+                    self.delay = rest;
+                }
+            } else if self.fade.is_none() && self.track.voiced && off.abs() > limit {
                 let length = (period.clamp(0.004 * self.rate, self.longest as f64).round() as usize).max(1);
                 let guess = (off / period).round() * period;
                 let jump = self.jump(self.delay, guess, period, length);
@@ -621,7 +636,7 @@ mod tests {
     }
 
     fn device(notes: [bool; 12], speed: f64, vibrato: f64, drift: f64) -> PitchCorrection {
-        PitchCorrection::new(notes, knob(speed), knob(vibrato), knob(drift), RATE, 512)
+        PitchCorrection::new(notes, knob(speed), knob(vibrato), knob(drift), false, RATE, 512)
     }
 
     fn run(d: &mut PitchCorrection, x: &[Frame], block: usize) -> Vec<Frame> {
@@ -931,6 +946,42 @@ mod tests {
         let l = latency(RATE);
         for i in 61000..x.len() - l {
             assert_eq!(y[i + l], x[i], "frame {i}");
+        }
+    }
+
+    #[test]
+    fn a_short_note_a_leap_away_is_tuned_as_itself() {
+        // A held C with a G of 60 ms 30 cents sharp in it, hard: the G is a G.
+        let x = voice(|t| if (1.0..1.06).contains(&t) { 67.3 } else { 60.1 }, 2.0);
+        let y = run(&mut device(chromatic(), 0.0, 0.0, 0.0), &x, 512);
+        let at = latency(RATE) + (1.03 * RATE) as usize;
+        let short: Vec<Frame> = y[at - 1000..at + 2400].to_vec();
+        assert!((pitch_at(&short, 1024) - 67.0).abs() < 0.1, "{}", pitch_at(&short, 1024));
+    }
+
+    #[test]
+    fn bypassed_it_plays_its_input_at_rest_and_turned_back_on_carries_on() {
+        let x = voice(|_| 69.3, 3.0);
+        let l = latency(RATE);
+        // Bypassed: the input as it came, late by the latency.
+        let mut off = PitchCorrection::new(chromatic(), knob(0.0), knob(0.0), knob(0.0), true, RATE, 512);
+        let mut y = run(&mut off, &x[..96000], 512);
+        for i in l..96000 {
+            assert_eq!(y[i], x[i - l], "frame {i}");
+        }
+        // Turned on: no gap, and on the note.
+        let mut on = device(chromatic(), 0.0, 0.0, 0.0);
+        on.take_over(&mut off);
+        y.extend(run(&mut on, &x[96000..], 512));
+        let level = |a: &[Frame]| (a.iter().map(|f| f[0] * f[0]).sum::<f64>() / a.len() as f64).sqrt();
+        assert!((level(&y[96000..96000 + l]) - level(&x[..l])).abs() < 0.01);
+        assert!((pitch_at(&y, 96000 + 24000) - 69.0).abs() < 0.03);
+        // Bypassed again, taking over: back at rest, the input as it came.
+        let mut again = PitchCorrection::new(chromatic(), knob(0.0), knob(0.0), knob(0.0), true, RATE, 512);
+        again.take_over(&mut on);
+        let z = run(&mut again, &x[..48000], 512);
+        for i in l..48000 {
+            assert_eq!(z[i], x[i - l], "frame {i}");
         }
     }
 }

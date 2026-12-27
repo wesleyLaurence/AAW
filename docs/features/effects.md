@@ -52,7 +52,8 @@ A return's chain processes the sum of its sends, before the return's `gain_db` a
 `pan`. The master chain follows `master_gain_db` and precedes the end fade. Any effect
 accepts an optional `id`, unique within its chain, which automation lanes can use
 to address it. Any effect accepts `bypass: true`. It stays in the document but does not process, so you can
-render with and without it and use `daw compare`.
+render with and without it and use `daw compare`. A bypassed `pitch_correction` passes its input through late
+by its latency, so turning it off moves nothing else in time.
 
 | Effect | Parameters |
 |---|---|

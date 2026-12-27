@@ -285,9 +285,11 @@ impl Chain {
     /// Each device continues from the old one it is. The two chains are
     /// lined up as a diff lines up two texts, by the longest run of
     /// signatures they share in order, so that a device added in front of
-    /// another of its kind does not take that one's state, which would leave
-    /// the one already there starting empty. A device left over takes the
-    /// first unused old one of its signature.
+    /// another of its kind, with others between, does not take that one's
+    /// state, which would leave the one already there starting empty. Two of
+    /// a kind side by side, one added beside the other, are the same either
+    /// way: the first takes the old state, as when one is added after. A
+    /// device left over takes the first unused old one of its signature.
     fn take_over(&mut self, old: &mut Chain) {
         let mut given = [false; LINED_UP];
         let new_signatures: [u64; LINED_UP] = std::array::from_fn(|i| self.slots.get(i).map_or(0, |s| s.unit.signature));
@@ -364,6 +366,9 @@ mod line_up_tests {
         // [compressor, pitch] then a pitch added first: the old pitch goes on
         // as the last, the new one starts empty.
         assert_eq!(pairs(&[2, 1, 2], &[1, 2]), [None, Some(0), Some(1)]);
+        // One added beside another of its kind is the same signatures either
+        // way, after it or in front: the first takes the old state.
+        assert_eq!(pairs(&[2, 2], &[2]), [Some(0), None]);
         // One added last, or removed, or two swapped.
         assert_eq!(pairs(&[1, 2, 2], &[1, 2]), [Some(0), Some(1), None]);
         assert_eq!(pairs(&[2], &[1, 2]), [Some(1)]);
@@ -1422,7 +1427,7 @@ impl Renderer {
                     },
                     Some(i) => DeviceReport {
                         kind,
-                        bypass: false,
+                        bypass: program.devices[*i].bypassed,
                         latency: chain.slots[*i].unit.latency,
                         automated: program.devices[*i].plan.lanes.keys().cloned().collect(),
                         reduction: chain.slots[*i].unit.reduction().map(|r| r.whole),

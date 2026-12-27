@@ -603,6 +603,7 @@ impl Unit {
                 knob("speed_ms", p.speed_ms),
                 knob("vibrato_percent", p.vibrato_percent),
                 knob("drift_percent", p.drift_percent),
+                p.bypass,
                 rate,
                 max_block,
             ))),

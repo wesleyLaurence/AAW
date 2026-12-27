@@ -869,6 +869,12 @@ def test_pitch_correction_moves_a_voice_onto_the_notes_of_its_scale(tmp_path):
     click[SR // 3] = [0.5, -0.25]
     same, _ = run_chain(tmp_path / "click", [tune], click)
     assert np.array_equal(same, click.astype(np.float32))
+    # Bypassed, it stays in the chain as its input late by its latency, made up
+    # for: the voice as it came, so that turned back on while playing it
+    # carries on.
+    passed, report = run_chain(tmp_path / "bypassed", [tune | {"bypass": True}], sharp)
+    assert report == [{"type": "pitch_correction", "bypass": True}]
+    assert np.array_equal(passed, sharp.astype(np.float32))
     # A slow speed is part way there after a quarter second.
     slow, _ = run_chain(tmp_path / "slow", [tune | {"speed_ms": 500}], sharp)
     part = cents(pitch_hz(slow, 0.2, 0.3, 440), 440)
