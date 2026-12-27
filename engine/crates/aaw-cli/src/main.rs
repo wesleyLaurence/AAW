@@ -3811,7 +3811,9 @@ mod tests {
     fn every_command_is_under_one_heading() {
         let cmd = Cli::command();
         let listed: Vec<&str> = SECTIONS.iter().flat_map(|(_, names)| names.iter().copied()).collect();
-        for sub in cmd.get_subcommands().map(|c| c.get_name()).filter(|n| *n != "help") {
+        // A hidden command, as `families`, which `daw export --stems` runs,
+        // is under none.
+        for sub in cmd.get_subcommands().filter(|c| !c.is_hide_set()).map(|c| c.get_name()).filter(|n| *n != "help") {
             let times = listed.iter().filter(|n| **n == sub).count();
             assert_eq!(times, 1, "`daw {sub}` is under {times} headings of SECTIONS; give it one");
         }
