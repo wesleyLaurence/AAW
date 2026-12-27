@@ -103,7 +103,8 @@ the skill could only report the notes that were off, by bar.
 - **Bypassed, it stays in the chain** as its input late by its latency,
   still hearing the voice: the song's alignment does not move when it is
   turned off, and turned back on while playing it carries on, where a new
-  one would read silence for 130 ms. Turned off in the middle of a note it
+  one would read silence for 130 ms, its correction coming in at
+  `speed_ms` as at a note's start. Turned off in the middle of a note it
   lets go of the correction at once and goes back toward rest by whole
   periods while the note goes on, the rest of the way at the next quiet.
   A render of it bypassed from the start is the input as it came, and its
@@ -206,7 +207,10 @@ the skill could only report the notes that were off, by bar.
   analysis rate first. The sixth found one: the period for the joins
   carried on from the note before, so a new note's first join could be by
   a period not its own; it is now let go when the voice stops, and no join
-  is made until the new note has one.
+  is made until the new note has one. The seventh found one: turned back
+  on in a note, the whole correction came in within 5 ms whatever the
+  speed, since it went on being reached while bypassed; bypassed, none is
+  applied now.
 
 ## Not done
 

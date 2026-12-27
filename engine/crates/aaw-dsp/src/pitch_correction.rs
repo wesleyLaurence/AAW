@@ -448,6 +448,11 @@ impl PitchCorrection {
         if !t.voiced && t.applied.abs() < 1e-4 {
             t.applied = 0.0;
         }
+        // Bypassed, none is applied, so that turned back on the correction
+        // comes in at its speed.
+        if self.bypassed {
+            self.track.applied = 0.0;
+        }
     }
 
     /// The input `delay` frames before the newest, between frames.
@@ -1261,5 +1266,21 @@ mod tests {
         run(&mut d, &noise, 512);
         assert!(!d.track.voiced);
         assert_eq!(d.track.period, 0.0);
+    }
+
+    #[test]
+    fn turned_back_on_in_a_note_it_comes_in_at_its_speed() {
+        // Bypassed on a note 40 cents sharp, then on at a speed of 500 ms:
+        // 50 ms on it has moved only a little of the way.
+        let x = voice(|_| 69.4, 3.0);
+        let mut off = PitchCorrection::new(chromatic(), knob(500.0), knob(100.0), knob(100.0), true, RATE, 512);
+        let mut y = run(&mut off, &x[..48000], 512);
+        let mut on = device(chromatic(), 500.0, 100.0, 100.0);
+        on.take_over(&mut off);
+        y.extend(run(&mut on, &x[48000..], 512));
+        // Its output is the new one's from the switch on.
+        let soon = pitch_at(&y, 48000 + 2400);
+        assert!(soon > 69.3, "{soon}");
+        assert!((pitch_at(&y, 48000 + 86400) - 69.0).abs() < 0.05);
     }
 }
